@@ -1,0 +1,23 @@
+{
+  "name": "bedrock-manager",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c blue,magenta \"npm:dev:server\" \"npm:dev:web\"",
+    "dev:server": "npm run dev -w @bedrock/server",
+    "dev:web": "npm run dev -w @bedrock/web",
+    "build": "npm run build -w @bedrock/web && npm run build -w @bedrock/server",
+    "test": "npm run test -w @bedrock/server",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.7"
+  }
+}

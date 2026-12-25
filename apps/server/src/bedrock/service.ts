@@ -1,0 +1,343 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
+import type { FastifyBaseLogger } from 'fastify';
+import { LOG_LIMIT, type ConnectionReport, type LogLine, type OnlinePlayer, type ServerState, type ServerStatus, type SetupInput } from '@bedrock/shared';
+import type { AppConfig } from '../config';
+import type { Db } from '../db';
+import { badRequest, conflict, HttpError } from '../lib/errors';
+import { readText, writeFileAtomic } from '../lib/files';
+import type { LiveHub } from '../live/hub';
+import { getSetting, setSetting } from '../services/settings';
+import { install, installedVersion, latestRelease } from './installer';
+import { logEvent, parseLine } from './log-parser';
+import { connectionReport, tcpPortInUse } from './network-check';
+import { parseProperties, updateProperties } from './properties';
+
+/** Crashes in a row after which the server stays off until someone starts it. */
+const MAX_RESTARTS = 5;
+/** Running this long means the last crash is over. */
+const STABLE_MS = 10 * 60_000;
+/** How long the port of the last run may stay busy before the server is started anyway. */
+const PORT_WAIT_MS = 120_000;
+
+/**
+ * The Minecraft server: installs it, runs it as a child process and knows its state. Actions
+ * check at once whether they are possible (and throw), then run on; the live status tells how
+ * they go.
+ */
+export class BedrockService {
+  private state: ServerState;
+  private child: ChildProcess | undefined;
+  private exited: Promise<void> = Promise.resolve();
+  private players = new Map<string, OnlinePlayer>();
+  private startedAt: Date | null = null;
+  private progress: number | null = null;
+  private error: ServerStatus['error'] = null;
+  private restartAt: Date | null = null;
+  private restartTimer: NodeJS.Timeout | undefined;
+  private stableTimer: NodeJS.Timeout | undefined;
+  private crashes = 0;
+  /** Someone asked the running server to stop: its end is not a crash. */
+  private stopRequested = false;
+  /** Cancels a running installation, or waiting before a start. */
+  private work: AbortController | undefined;
+  private closing = false;
+
+  private log: LogLine[] = [];
+  private nextLogId = 1;
+  private unsentLog: LogLine[] = [];
+  private flushTimer: NodeJS.Timeout | undefined;
+
+  constructor(
+    private config: AppConfig,
+    private db: Db,
+    private live: LiveHub,
+    private logger: FastifyBaseLogger,
+  ) {
+    this.state = installedVersion(config.serverDir) ? 'stopped' : 'not_installed';
+  }
+
+  /** Called once at start-up: the server runs again unless someone had stopped it. */
+  resume() {
+    if (this.state === 'stopped' && getSetting(this.db, 'shouldRun') !== false) this.launch();
+  }
+
+  // ---- What it looks like
+
+  private propertiesFile = () => path.join(this.config.serverDir, 'server.properties');
+  properties = () => parseProperties(readText(this.propertiesFile()) ?? '');
+  /** The EULA is accepted by EULA=TRUE, or by someone in the web app. */
+  private eulaAccepted = () => this.config.eulaAccepted || getSetting(this.db, 'eulaAccepted') === true;
+
+  status(): ServerStatus {
+    const props = this.properties();
+    return {
+      state: this.state,
+      version: installedVersion(this.config.serverDir),
+      serverName: props.get('server-name') ?? '',
+      worldName: props.get('level-name') ?? '',
+      port: Number(props.get('server-port')) || 19132,
+      maxPlayers: Number(props.get('max-players')) || 10,
+      allowList: props.get('allow-list') !== 'false',
+      players: [...this.players.values()],
+      startedAt: this.startedAt?.toISOString() ?? null,
+      progress: this.progress,
+      error: this.error,
+      restartAt: this.restartAt?.toISOString() ?? null,
+      eulaAccepted: this.eulaAccepted(),
+    };
+  }
+
+  connection(): ConnectionReport {
+    const props = this.properties();
+    let allowed: unknown = [];
+    try {
+      allowed = JSON.parse(readText(path.join(this.config.serverDir, 'allowlist.json')) ?? '[]');
+    } catch {
+      // Damaged: nobody is on it as far as Minecraft is concerned.
+    }
+    const { port, allowList } = this.status();
+    return connectionReport({
+      running: this.state === 'running',
+      pid: this.child?.pid,
+      port,
+      udpPorts: props.get('server-udp-ports') ?? '',
+      lanVisible: props.get('enable-lan-visibility') !== 'false',
+      allowList,
+      allowListCount: Array.isArray(allowed) ? allowed.length : 0,
+    });
+  }
+
+  private publish() {
+    this.live.publish({ kind: 'status', status: this.status() });
+  }
+
+  private setState(state: ServerState) {
+    this.state = state;
+    this.publish();
+  }
+
+  // ---- Log
+
+  logLines = () => this.log;
+
+  private addLog(line: Omit<LogLine, 'id' | 'at'>) {
+    const full: LogLine = { id: this.nextLogId++, at: new Date().toISOString(), ...line };
+    this.log.push(full);
+    if (this.log.length > LOG_LIMIT) this.log.splice(0, this.log.length - LOG_LIMIT);
+    this.unsentLog.push(full);
+    // Lines come in bursts: sent together.
+    this.flushTimer ??= setTimeout(() => {
+      this.flushTimer = undefined;
+      this.live.publish({ kind: 'log', lines: this.unsentLog }, { permission: 'console' });
+      this.unsentLog = [];
+    }, 100);
+  }
+
+  private note = (text: string, level: LogLine['level'] = 'info') => this.addLog({ kind: 'app', level, text });
+
+  private onLine(raw: string) {
+    // eslint-disable-next-line no-control-regex
+    const { level, text } = parseLine(raw.replace(/\u001b\[[0-9;]*m/g, '').trimEnd());
+    if (!text) return;
+    this.addLog({ kind: 'server', level, text });
+    const event = logEvent(text);
+    if (!event) return;
+    if (event.type === 'started') {
+      if (this.state !== 'starting') return;
+      this.startedAt = new Date();
+      this.stableTimer = setTimeout(() => (this.crashes = 0), STABLE_MS);
+      this.stableTimer.unref();
+      return this.setState('running');
+    }
+    const id = event.xuid || event.name;
+    if (event.type === 'connected') this.players.set(id, { name: event.name, xuid: event.xuid, since: new Date().toISOString() });
+    else this.players.delete(id);
+    this.publish();
+  }
+
+  // ---- Actions
+
+  private assertInstalled() {
+    if (this.state === 'installing') throw conflict('The server is being installed', 'busy');
+    if (this.state === 'not_installed') throw conflict('The Minecraft server is not installed yet', 'not_installed');
+  }
+
+  setup(input: SetupInput) {
+    if (this.state === 'installing') throw conflict('The server is being installed', 'busy');
+    if (this.state !== 'not_installed') throw conflict('The Minecraft server is already installed', 'already_installed');
+    if (!input.acceptEula && !this.eulaAccepted()) throw badRequest('Accept the Minecraft EULA first', 'eula_required');
+    if (input.acceptEula) setSetting(this.db, 'eulaAccepted', true);
+    this.error = null;
+    this.progress = null;
+    const work = (this.work = new AbortController());
+    this.setState('installing');
+    this.runSetup(input, work.signal).catch((err: unknown) => {
+      if (work.signal.aborted) return;
+      this.logger.error({ err }, 'installing the Minecraft server failed');
+      this.error = err instanceof HttpError ? { code: err.code, params: err.params } : { code: 'internal' };
+      this.note(err instanceof Error ? err.message : String(err), 'error');
+      this.setState('not_installed');
+    });
+  }
+
+  private async runSetup(input: SetupInput, signal: AbortSignal) {
+    const release = await latestRelease(this.config, signal);
+    this.note(`Installing Minecraft server ${release.version}`);
+    let sentAt = 0;
+    await install(this.config, release, signal, (share) => {
+      this.progress = share;
+      if (share !== null && Date.now() - sentAt < 300) return;
+      sentAt = Date.now();
+      this.publish();
+    });
+    signal.throwIfAborted();
+    this.changeProperties({ 'server-name': input.serverName, 'allow-list': String(input.allowList) });
+    this.progress = null;
+    this.state = 'stopped';
+    setSetting(this.db, 'shouldRun', true);
+    this.launch();
+  }
+
+  changeProperties(changes: Record<string, string>) {
+    writeFileAtomic(this.propertiesFile(), updateProperties(readText(this.propertiesFile()) ?? '', changes));
+  }
+
+  start() {
+    this.assertInstalled();
+    if (this.state !== 'stopped' && this.state !== 'crashed') throw conflict('The server is already running', 'already_running');
+    this.crashes = 0;
+    setSetting(this.db, 'shouldRun', true);
+    this.launch();
+  }
+
+  /** Stops the server, letting it save. Resolves when it has ended. */
+  stop(): Promise<void> {
+    this.assertInstalled();
+    if (this.state === 'stopping') throw conflict('The server is already stopping', 'busy');
+    if (this.state === 'stopped') throw conflict('The server is not running', 'not_running');
+    setSetting(this.db, 'shouldRun', false);
+    return this.halt();
+  }
+
+  restart() {
+    this.assertInstalled();
+    if (this.state !== 'running' && this.state !== 'starting') throw conflict('The server is not running', 'not_running');
+    void this.halt().then(() => {
+      if (!this.closing && this.state === 'stopped') this.launch();
+    });
+  }
+
+  command(command: string, user: string) {
+    if (!this.child?.stdin || this.state !== 'running') throw conflict('The server is not running', 'not_running');
+    this.addLog({ kind: 'command', level: 'info', text: command, user });
+    this.child.stdin.write(`${command}\n`);
+  }
+
+  /** For the end of the app: saves and stops the server; it starts again with the app. */
+  async close() {
+    this.closing = true;
+    this.work?.abort();
+    await this.halt();
+    clearTimeout(this.flushTimer);
+  }
+
+  // ---- The process
+
+  private clearRestart() {
+    clearTimeout(this.restartTimer);
+    this.restartAt = null;
+  }
+
+  private launch() {
+    this.clearRestart();
+    this.stopRequested = false;
+    this.error = null;
+    const work = (this.work = new AbortController());
+    this.setState('starting');
+    void this.portFree(work.signal).then(() => {
+      if (!work.signal.aborted) this.spawn();
+    });
+  }
+
+  /** The last run's connections can keep the port busy for a while, and Minecraft would fail to open it. */
+  private async portFree(signal: AbortSignal) {
+    const { port } = this.status();
+    const until = Date.now() + PORT_WAIT_MS;
+    if (tcpPortInUse(port)) this.note(`Waiting for port ${port} to become free`);
+    while (!signal.aborted && Date.now() < until && tcpPortInUse(port)) await new Promise((r) => setTimeout(r, 500));
+  }
+
+  private spawn() {
+    const [program, ...args] = this.config.bdsCommand as [string, ...string[]];
+    const child = spawn(program, args, {
+      cwd: this.config.serverDir,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      // The server brings its own libraries along.
+      env: { ...process.env, LD_LIBRARY_PATH: '.' },
+      // Ctrl+C in a terminal goes to the app, which stops the server properly.
+      detached: process.platform !== 'win32',
+    });
+    this.child = child;
+    // Writing to a server that just ended: its end is dealt with below.
+    child.stdin.on('error', () => undefined);
+    for (const stream of [child.stdout, child.stderr]) createInterface({ input: stream }).on('line', (line) => this.onLine(line));
+    this.exited = new Promise((resolve) => {
+      let done = false;
+      const end = (reason: string) => {
+        if (done) return;
+        done = true;
+        this.onExit(reason);
+        resolve();
+      };
+      child.once('error', (err) => end(err.message));
+      // close, not exit: the last lines have been read then.
+      child.once('close', (code, signal) => end(signal ? `signal ${signal}` : `code ${code}`));
+    });
+  }
+
+  private onExit(reason: string) {
+    const wasStarting = this.state === 'starting';
+    this.child = undefined;
+    this.players.clear();
+    this.startedAt = null;
+    clearTimeout(this.stableTimer);
+    if (this.stopRequested) return this.setState('stopped');
+
+    this.crashes++;
+    this.note(`The server ended unexpectedly (${reason})`, 'error');
+    this.error = { code: wasStarting ? 'start_failed' : 'crashed', params: { reason } };
+    if (this.crashes <= MAX_RESTARTS) {
+      const delay = this.config.restartDelayMs * 2 ** (this.crashes - 1);
+      this.restartAt = new Date(Date.now() + delay);
+      this.restartTimer = setTimeout(() => this.launch(), delay);
+    }
+    this.setState('crashed');
+  }
+
+  private async halt() {
+    this.clearRestart();
+    const child = this.child;
+    this.stopRequested = true;
+    if (!child) {
+      // Waiting for the port, waiting to restart, or off already.
+      this.work?.abort();
+      if (this.state === 'starting' || this.state === 'crashed') {
+        this.error = null;
+        this.setState('stopped');
+      }
+      return;
+    }
+    if (this.state !== 'stopping') {
+      this.setState('stopping');
+      child.stdin?.write('stop\n');
+    }
+    const kill = setTimeout(() => {
+      this.note('The server did not stop in time and was ended', 'warn');
+      child.kill('SIGKILL');
+    }, this.config.stopTimeoutMs);
+    await this.exited;
+    clearTimeout(kill);
+  }
+}

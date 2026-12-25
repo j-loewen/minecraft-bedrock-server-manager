@@ -1,0 +1,50 @@
+# Bedrock Manager
+
+A Minecraft Bedrock Dedicated Server (BDS) with a web UI in one Docker container. Fastify + SQLite (Drizzle) API, React + Mantine SPA, npm workspaces `@bedrock/*`. The setup copies `D:\Projects\docker\magpie`; look there for proven patterns.
+
+## Commands
+
+```sh
+npm install                       # .npmrc sets ignore-scripts; native modules use prebuilt binaries
+npm run dev                       # API :3000 with the fake BDS + Vite :5173 (proxies /api)
+npm test                          # server tests (vitest, in-memory DB, fake BDS)
+npm run typecheck                 # all workspaces; run before calling work done
+npm run build                     # web + server bundle (apps/server/dist)
+npm run db:generate -w @bedrock/server -- --name <what-changed>
+```
+
+## Layout
+
+```
+apps/server/src/bedrock/   service.ts (state machine, child process, log), installer.ts (download, update),
+                           properties.ts (server.properties), log-parser.ts, network-check.ts
+apps/server/src/           app.ts (wiring), config.ts (all env vars), routes/, services/, db/, live/ (SSE), lib/
+apps/server/dev/           fake-bds.mjs (stands in for BDS), fake-archive.mjs, dev.mjs, server.properties (as shipped)
+apps/web/src/              pages/, components/, data.ts (queries), live.ts, locales/en.json (all UI text)
+packages/shared/           zod schemas and types used by both sides (TS source, no build)
+```
+
+## Rules that aren't obvious from the code
+
+- **Minecraft's files are the source of truth**, SQLite only holds the app's own things. Edit `server.properties` through `updateProperties` (keeps comments and unknown keys).
+- **Every route checks access**: `requireUser` (status), `requirePermission(req, …)`, or `requireAdmin` (users). Add new routes to the table in `test/server.test.ts`. Permission ids are stored: never rename one.
+- **Console lines go only to users with `console`**, also in the event stream. A stream keeps the rights it was opened with, so call `live.endUser` after changing them.
+- **Anything sent to BDS is one line** (`commandSchema`); quote player names.
+- **`stop` goes through `BedrockService`**, or the end of the process counts as a crash.
+- **BDS is only downloaded from minecraft.net**, also when the fallback list names the address.
+- **Updates keep users' files** (`KEEP`, `MIXED`, `FOREIGN` in installer.ts).
+- **CSRF**: mutating requests need `CSRF_HEADER`; web fetches go through `api.ts`.
+- **All UI text goes through `t()`**; `locales.test.ts` fails on missing and unused keys. Errors users can see need a code in `ERROR_CODES`.
+- **Don't add dependencies that need install scripts.** `better-sqlite3` is an alias for its prebuilt binaries.
+- Debian image, not Alpine: BDS needs glibc, and loads libcurl at run time.
+
+## BDS facts (checked in 1.26.71.1)
+
+- Transport is NetherNet: TCP `server-port` for joining, one shared UDP port (same number) for all players unless `server-udp-ports` is set, UDP 7551 for LAN discovery. Hence host networking.
+- `allow-list` defaults to true: a fresh server lets nobody in.
+- Online backup: `save hold`, `save query` ("Data saved. Files are now ready to be copied." + files with lengths), `save resume`.
+
+## Environment
+
+- Development happens on Windows; Docker runs on a separate Linux machine (no docker CLI here).
+- TypeScript is strict with `noUncheckedIndexedAccess`; line endings are LF.

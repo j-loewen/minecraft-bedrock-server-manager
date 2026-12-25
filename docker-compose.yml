@@ -1,0 +1,19 @@
+services:
+  minecraft-bedrock-server:
+    build: .
+    image: bedrock-manager:latest
+    container_name: minecraft-bedrock-server
+    restart: unless-stopped
+    # Needed for the server to show up on the LAN: devices look for it with broadcasts, which do
+    # not reach a container with its own Docker network. So there is no "ports:" section; the web
+    # UI listens on PORT (see .env.example).
+    network_mode: host
+    # Minecraft saves the world when it stops; do not cut that short.
+    stop_grace_period: 60s
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ./data:/data
+    # Optional settings, see .env.example.
+    env_file:
+      - path: .env
+        required: false

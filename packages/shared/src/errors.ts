@@ -1,0 +1,56 @@
+import { z } from 'zod';
+
+/**
+ * Stable codes of the errors users can get to see. The web app translates them (`errors.<code>` in
+ * its locale files, where every code needs a text); the English message that comes with a code is
+ * for API users and the fallback.
+ */
+export const ERROR_CODES = [
+  // General
+  'bad_request', 'unauthorized', 'forbidden', 'not_found', 'conflict', 'internal', 'rate_limited', 'too_large',
+  // Validation rules
+  'required', 'too_short', 'too_long', 'username_format', 'single_line', 'server_name_format',
+  // Accounts
+  'admin_only', 'permission_missing', 'wrong_login', 'wrong_current_password', 'username_taken',
+  'registration_disabled', 'last_admin', 'delete_self', 'user_not_found',
+  // Minecraft server
+  'eula_required', 'not_installed', 'already_installed', 'already_running', 'not_running', 'busy', 'version_lookup_failed',
+  'download_failed', 'archive_invalid', 'start_failed', 'crashed',
+] as const;
+export type ErrorCode = (typeof ERROR_CODES)[number];
+
+/** Values in an error's text. `count` picks the plural form; `reasonCode` is the error code of `reason`. */
+export type ErrorParams = Record<string, string | number>;
+
+/** What the web app needs to show an error in the user's language. */
+export const errorInfoSchema = z.object({
+  code: z.enum(ERROR_CODES),
+  params: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
+});
+export type ErrorInfo = z.infer<typeof errorInfoSchema>;
+
+/** Body of every error response. */
+export interface ApiError {
+  /** An ErrorCode (or another code, for errors users do not normally get to see). */
+  error: string;
+  /** In English. */
+  message: string;
+  params?: ErrorParams;
+  details?: unknown;
+}
+
+/** Options of a custom zod rule (`refine`, `addIssue`) whose message can be translated. */
+export const rule = (message: string, code: ErrorCode, values?: ErrorParams) => ({ message, params: { error: code, values } });
+
+/** The error of a failed zod rule; undefined for rules without a text of their own (wrong types etc.). */
+export function issueError(issue: z.core.$ZodIssue | undefined): ErrorInfo | undefined {
+  if (issue?.code === 'custom' && issue.params?.error) {
+    return { code: issue.params.error as ErrorCode, params: issue.params.values as ErrorParams | undefined };
+  }
+  if (issue?.code === 'too_small' && issue.origin === 'string') {
+    const count = Number(issue.minimum);
+    return count === 1 ? { code: 'required' } : { code: 'too_short', params: { count } };
+  }
+  if (issue?.code === 'too_big' && issue.origin === 'string') return { code: 'too_long', params: { count: Number(issue.maximum) } };
+  return undefined;
+}
