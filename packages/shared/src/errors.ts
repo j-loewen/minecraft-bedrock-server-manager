@@ -16,6 +16,9 @@ export const ERROR_CODES = [
   // Minecraft server
   'eula_required', 'not_installed', 'already_installed', 'already_running', 'not_running', 'busy', 'version_lookup_failed',
   'download_failed', 'archive_invalid', 'start_failed', 'crashed',
+  // Settings and players
+  'setting_invalid', 'settings_changed', 'file_damaged', 'gamertag_format', 'kick_reason_format', 'player_offline',
+  'already_allowlisted',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

@@ -5,6 +5,8 @@ import { AdminUsersPage } from './pages/AdminUsersPage';
 import { LoginPage, RegisterPage } from './pages/AuthPages';
 import { ConsolePage } from './pages/ConsolePage';
 import { DashboardPage } from './pages/DashboardPage';
+import { PlayersPage } from './pages/PlayersPage';
+import { SettingsPage } from './pages/SettingsPage';
 
 const rootRoute = createRootRoute({ component: Outlet });
 const loginRoute = createRoute({ getParentRoute: () => rootRoute, path: '/login', component: LoginPage });
@@ -14,13 +16,15 @@ const registerRoute = createRoute({ getParentRoute: () => rootRoute, path: '/reg
 const appRoute = createRoute({ getParentRoute: () => rootRoute, id: 'app', component: AppLayout });
 const dashboardRoute = createRoute({ getParentRoute: () => appRoute, path: '/', component: DashboardPage });
 const consoleRoute = createRoute({ getParentRoute: () => appRoute, path: '/console', component: ConsolePage });
+const playersRoute = createRoute({ getParentRoute: () => appRoute, path: '/players', component: PlayersPage });
+const settingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings', component: SettingsPage });
 const usersRoute = createRoute({ getParentRoute: () => appRoute, path: '/users', component: AdminUsersPage });
 const accountRoute = createRoute({ getParentRoute: () => appRoute, path: '/account', component: AccountPage });
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
   registerRoute,
-  appRoute.addChildren([dashboardRoute, consoleRoute, usersRoute, accountRoute]),
+  appRoute.addChildren([dashboardRoute, playersRoute, settingsRoute, consoleRoute, usersRoute, accountRoute]),
 ]);
 
 export const router = createRouter({ routeTree, defaultPreload: 'intent' });

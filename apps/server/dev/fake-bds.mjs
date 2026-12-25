@@ -49,6 +49,19 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     process.stdout.write(`There are ${online.size}/${props['max-players']} players online:\n${[...online.values()].join(', ')}\n`);
   } else if (cmd === 'crash') process.exit(139);
   else if (cmd === 'hang') hang = true;
-  else if (cmd === 'say') log(`[Server] ${args.join(' ')}`);
+  else if (cmd === 'changesetting') process.stdout.write(`${args[0]} has been changed\n`);
+  else if (cmd === 'allowlist' || cmd === 'permission') process.stdout.write(`${cmd} ${args.join(' ')} done\n`);
+  else if (cmd === 'serveridentity') {
+    fs.mkdirSync('keys', { recursive: true });
+    fs.writeFileSync('keys/server_identity_key.pem', 'fake');
+    log('Saved server identity key to keys/server_identity_key.pem.');
+  } else if (cmd === 'kick') {
+    const name = online.get(args[0]);
+    if (name) {
+      online.delete(args[0]);
+      log(`Player disconnected: ${name}, xuid: ${args[0]}, pfid: abc`);
+      process.stdout.write(`Kicked ${name} from the game: '${args.slice(1).join(' ')}'\n`);
+    } else process.stdout.write(`Could not find player ${args[0]}\n`);
+  } else if (cmd === 'say') log(`[Server] ${args.join(' ')}`);
   else log(`Unknown command: ${cmd}. Please check that the command exists and that you have permission to use it.`, 'ERROR');
 });

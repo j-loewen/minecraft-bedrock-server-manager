@@ -5,6 +5,8 @@ const locale = () => i18n.language;
 /** Date without the time. */
 export const shortDate = (iso: string) => new Date(iso).toLocaleDateString(locale());
 
+export const dateTime = (iso: string) => new Date(iso).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
+
 export const clockTime = (iso: string) => new Date(iso).toLocaleTimeString(locale());
 
 /** "3 d 4 h", "12 min": how long something has been going on. */

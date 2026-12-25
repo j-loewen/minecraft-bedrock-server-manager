@@ -26,6 +26,8 @@ export interface ServerStatus {
   startedAt: string | null;
   /** While installing: share of the download done (0 to 1), null when unknown. */
   progress: number | null;
+  /** Settings were changed that the running server only reads when it starts. */
+  restartNeeded: boolean;
   /** Why the last installation or start failed. */
   error: ErrorInfo | null;
   /** After a crash: when it is started again (null: it is not). */

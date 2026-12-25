@@ -2,7 +2,7 @@
 
 A Minecraft Bedrock Dedicated Server with a web UI, in one Docker container.
 
-> Work in progress. So far: set-up, start/stop, live console, players online, connection check, users with permissions. To come: settings form, player management, worlds, backups, add-ons, updates.
+> Work in progress. So far: set-up, start/stop, live console, settings, players (allowlist, permission levels, kick), connection check, users with permissions. To come: worlds, backups, add-ons, updates.
 
 ## Start
 

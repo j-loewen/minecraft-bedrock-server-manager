@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import type { ConnectionCheck, ServerStatus } from '@bedrock/shared';
 import { translateError } from '../api';
 import { useCan } from '../auth';
+import { confirmPlayers, RestartNotice } from '../components/RestartNotice';
 import { StateBadge } from '../components/StateBadge';
 import { useConnection, useServer, useServerAction, useSetup } from '../data';
 import { clockTime, duration } from '../lib/format';
@@ -22,6 +23,7 @@ export function DashboardPage() {
           {server.state === 'crashed' && ` ${server.restartAt ? t('dashboard.restartAt', { time: clockTime(server.restartAt) }) : t('dashboard.gaveUp')}`}
         </Alert>
       )}
+      <RestartNotice />
       {server.state === 'not_installed' ? <Setup server={server} /> : server.state === 'installing' ? <Installing server={server} /> : <Overview server={server} />}
     </Stack>
   );
@@ -113,7 +115,7 @@ function Overview({ server }: { server: ServerStatus }) {
   const off = server.state === 'stopped' || server.state === 'crashed';
   const up = server.state === 'running' || server.state === 'starting';
   /** Players would be thrown out. */
-  const confirmed = () => server.players.length === 0 || window.confirm(t('dashboard.confirmPlayers', { count: server.players.length }));
+  const confirmed = () => confirmPlayers(server);
   return (
     <>
       <SimpleGrid cols={{ base: 1, md: 2 }}>

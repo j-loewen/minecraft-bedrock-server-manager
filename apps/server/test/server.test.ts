@@ -71,6 +71,16 @@ describe('running', () => {
     await waitFor(() => app.bedrock.status(), (s) => s.state === 'running' && s.startedAt !== first);
   });
 
+  it('saves its identity once, so that players keep trusting it', async () => {
+    const { admin } = await running();
+    const saves = () => app.bedrock.logLines().filter((l) => l.text === 'serveridentity save').length;
+    await waitFor(() => app.bedrock.logLines().some((l) => l.text.startsWith('Saved server identity key')));
+    const { startedAt } = app.bedrock.status();
+    await admin.post('/api/server/restart');
+    await waitFor(() => app.bedrock.status(), (s) => s.state === 'running' && s.startedAt !== startedAt);
+    expect(saves()).toBe(1);
+  });
+
   it('knows who is online', async () => {
     const { admin } = await running();
     await admin.post('/api/console', { command: 'join Big Steve 111' });
@@ -158,6 +168,14 @@ describe('permissions', () => {
     ['POST', '/api/server/restart', undefined, ['power']],
     ['GET', '/api/console', undefined, ['console']],
     ['POST', '/api/console', { command: 'list' }, ['console']],
+    ['GET', '/api/settings', undefined, ['settings']],
+    ['PATCH', '/api/settings', { changes: {} }, ['settings']],
+    ['PUT', '/api/settings/file', { base: '', text: '' }, ['settings']],
+    ['GET', '/api/players', undefined, ['players']],
+    ['POST', '/api/players/allowlist', { name: 'Alex' }, ['players']],
+    ['POST', '/api/players/allowlist/remove', { name: 'Alex' }, ['players']],
+    ['PUT', '/api/players/1/level', { level: 'member' }, ['players']],
+    ['POST', '/api/players/1/kick', undefined, ['players']],
     ['POST', '/api/console', { command: 'stop' }, ['console', 'power']],
   ];
 
@@ -166,7 +184,7 @@ describe('permissions', () => {
     const [admin, bob] = [client(app), client(app)];
     await admin.register('alice');
     const id = (await bob.register('bob')).json().id;
-    const send = async (method: string, url: string, body: unknown) => (await (method === 'GET' ? bob.get(url) : bob.post(url, body))).statusCode;
+    const send = async (method: string, url: string, body: unknown) => (await bob.request(method as 'GET', url, body)).statusCode;
     for (const [method, url, body, needs] of guarded) {
       for (const missing of needs) {
         await admin.patch(`/api/admin/users/${id}`, { permissions: PERMISSIONS.filter((p) => p !== missing) });

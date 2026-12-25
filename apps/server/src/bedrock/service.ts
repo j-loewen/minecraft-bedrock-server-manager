@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import type { FastifyBaseLogger } from 'fastify';
@@ -8,11 +9,12 @@ import type { Db } from '../db';
 import { badRequest, conflict, HttpError } from '../lib/errors';
 import { readText, writeFileAtomic } from '../lib/files';
 import type { LiveHub } from '../live/hub';
+import { recordJoin, recordLeave } from '../services/seen-players';
 import { getSetting, setSetting } from '../services/settings';
-import { install, installedVersion, latestRelease } from './installer';
+import { DEFAULT_PROPERTIES, install, installedVersion, latestRelease } from './installer';
 import { logEvent, parseLine } from './log-parser';
 import { connectionReport, tcpPortInUse } from './network-check';
-import { parseProperties, updateProperties } from './properties';
+import { describeProperties, parseProperties, updateProperties } from './properties';
 
 /** Crashes in a row after which the server stays off until someone starts it. */
 const MAX_RESTARTS = 5;
@@ -20,6 +22,13 @@ const MAX_RESTARTS = 5;
 const STABLE_MS = 10 * 60_000;
 /** How long the port of the last run may stay busy before the server is started anyway. */
 const PORT_WAIT_MS = 120_000;
+
+/** Settings a running server can change, with a command (they are not saved by it). Values are checked before. */
+const LIVE_SETTINGS: Record<string, (value: string) => string> = {
+  'allow-cheats': (v) => `changesetting allow-cheats ${v}`,
+  difficulty: (v) => `changesetting difficulty ${v}`,
+  'allow-list': (v) => `allowlist ${v === 'false' ? 'off' : 'on'}`,
+};
 
 /**
  * The Minecraft server: installs it, runs it as a child process and knows its state. Actions
@@ -43,6 +52,8 @@ export class BedrockService {
   /** Cancels a running installation, or waiting before a start. */
   private work: AbortController | undefined;
   private closing = false;
+  /** The settings the running server works with. */
+  private applied: Map<string, string> | undefined;
 
   private log: LogLine[] = [];
   private nextLogId = 1;
@@ -66,7 +77,10 @@ export class BedrockService {
   // ---- What it looks like
 
   private propertiesFile = () => path.join(this.config.serverDir, 'server.properties');
-  properties = () => parseProperties(readText(this.propertiesFile()) ?? '');
+  propertiesText = () => readText(this.propertiesFile()) ?? '';
+  /** The file as Mojang shipped it with the installed version. */
+  shippedProperties = () => readText(path.join(this.config.serverDir, DEFAULT_PROPERTIES)) ?? '';
+  properties = () => parseProperties(this.propertiesText());
   /** The EULA is accepted by EULA=TRUE, or by someone in the web app. */
   private eulaAccepted = () => this.config.eulaAccepted || getSetting(this.db, 'eulaAccepted') === true;
 
@@ -83,10 +97,21 @@ export class BedrockService {
       players: [...this.players.values()],
       startedAt: this.startedAt?.toISOString() ?? null,
       progress: this.progress,
+      restartNeeded: this.restartNeeded(props),
       error: this.error,
       restartAt: this.restartAt?.toISOString() ?? null,
       eulaAccepted: this.eulaAccepted(),
     };
+  }
+
+  /** Unset settings count as their default: writing a default down changes nothing. */
+  private restartNeeded(now: Map<string, string>): boolean {
+    const { applied } = this;
+    if (!applied || !this.child) return false;
+    const changed = [...new Set([...applied.keys(), ...now.keys()])].filter((key) => applied.get(key) !== now.get(key));
+    if (!changed.length) return false;
+    const defaults = new Map(describeProperties(this.shippedProperties()).map((s) => [s.key, s.default]));
+    return changed.some((key) => (applied.get(key) ?? defaults.get(key)) !== (now.get(key) ?? defaults.get(key)));
   }
 
   connection(): ConnectionReport {
@@ -149,17 +174,36 @@ export class BedrockService {
       this.startedAt = new Date();
       this.stableTimer = setTimeout(() => (this.crashes = 0), STABLE_MS);
       this.stableTimer.unref();
-      return this.setState('running');
+      this.setState('running');
+      return this.keepIdentity();
     }
     const id = event.xuid || event.name;
-    if (event.type === 'connected') this.players.set(id, { name: event.name, xuid: event.xuid, since: new Date().toISOString() });
-    else this.players.delete(id);
+    if (event.type === 'connected') {
+      this.players.set(id, { name: event.name, xuid: event.xuid, since: new Date().toISOString() });
+      recordJoin(this.db, event);
+    } else this.playerLeft(id);
     this.publish();
+    this.live.publish({ kind: 'changed', area: 'players' });
+  }
+
+  /**
+   * Players trust a server by its key. Minecraft makes a new one at every start until it is told
+   * to save it; without that, players would be asked again each time.
+   */
+  private keepIdentity() {
+    if (!fs.existsSync(path.join(this.config.serverDir, 'keys', 'server_identity_key.pem'))) this.send('serveridentity save');
+  }
+
+  private playerLeft(id: string) {
+    const player = this.players.get(id);
+    if (!player) return;
+    this.players.delete(id);
+    recordLeave(this.db, player);
   }
 
   // ---- Actions
 
-  private assertInstalled() {
+  assertInstalled() {
     if (this.state === 'installing') throw conflict('The server is being installed', 'busy');
     if (this.state === 'not_installed') throw conflict('The Minecraft server is not installed yet', 'not_installed');
   }
@@ -200,9 +244,30 @@ export class BedrockService {
     this.launch();
   }
 
-  changeProperties(changes: Record<string, string>) {
-    writeFileAtomic(this.propertiesFile(), updateProperties(readText(this.propertiesFile()) ?? '', changes));
+  /** Writes settings to server.properties; null puts one back to its default. */
+  changeProperties(changes: Record<string, string | null>) {
+    this.writeProperties(updateProperties(this.propertiesText(), changes));
   }
+
+  /** Replaces server.properties. A running server takes over what it can without a restart. */
+  writeProperties(text: string) {
+    writeFileAtomic(this.propertiesFile(), text);
+    if (this.state === 'running') this.applyLive();
+    this.publish();
+  }
+
+  private applyLive() {
+    const props = this.properties();
+    for (const [key, command] of Object.entries(LIVE_SETTINGS)) {
+      const value = props.get(key);
+      if (value === undefined || value === this.applied?.get(key)) continue;
+      this.send(command(value));
+      this.applied?.set(key, value);
+    }
+  }
+
+
+  onlinePlayer = (xuid: string) => this.players.get(xuid);
 
   start() {
     this.assertInstalled();
@@ -233,6 +298,17 @@ export class BedrockService {
     if (!this.child?.stdin || this.state !== 'running') throw conflict('The server is not running', 'not_running');
     this.addLog({ kind: 'command', level: 'info', text: command, user });
     this.child.stdin.write(`${command}\n`);
+  }
+
+  /** Commands of the app itself: shown in the log without a user. */
+  private send(command: string) {
+    this.note(command);
+    this.child?.stdin?.write(`${command}\n`);
+  }
+
+  /** Makes a running server read a file again that the app changed. */
+  reload(what: 'allowlist' | 'permission') {
+    if (this.state === 'running') this.send(`${what} reload`);
   }
 
   /** For the end of the app: saves and stops the server; it starts again with the app. */
@@ -270,6 +346,7 @@ export class BedrockService {
   }
 
   private spawn() {
+    this.applied = this.properties();
     const [program, ...args] = this.config.bdsCommand as [string, ...string[]];
     const child = spawn(program, args, {
       cwd: this.config.serverDir,
@@ -300,7 +377,7 @@ export class BedrockService {
   private onExit(reason: string) {
     const wasStarting = this.state === 'starting';
     this.child = undefined;
-    this.players.clear();
+    for (const id of [...this.players.keys()]) this.playerLeft(id);
     this.startedAt = null;
     clearTimeout(this.stableTimer);
     if (this.stopRequested) return this.setState('stopped');

@@ -41,5 +41,15 @@ export const settings = sqliteTable('settings', {
   value: text('value', { mode: 'json' }).$type<unknown>().notNull(),
 });
 
+/** Players who have joined, known by their Xbox account id. */
+export const players = sqliteTable('players', {
+  xuid: text('xuid').primaryKey(),
+  name: text('name').notNull(),
+  firstSeen: integer('first_seen', { mode: 'timestamp_ms' }).notNull(),
+  lastSeen: integer('last_seen', { mode: 'timestamp_ms' }).notNull(),
+  /** Time on the server, without the current visit. */
+  playSeconds: integer('play_seconds').notNull().default(0),
+});
+
 export type UserRow = typeof users.$inferSelect;
 export type SessionRow = typeof sessions.$inferSelect;

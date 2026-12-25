@@ -1,7 +1,26 @@
 {
-  "common": { "tryAgain": "Try again", "save": "Save", "create": "Create", "delete": "Delete", "togglePassword": "Show or hide password" },
-  "format": { "days": "{{d}} d {{h}} h", "hours": "{{h}} h {{m}} min", "minutes": "{{m}} min" },
-  "nav": { "dashboard": "Dashboard", "console": "Console", "users": "Users", "account": "My account" },
+  "common": {
+    "tryAgain": "Try again",
+    "save": "Save",
+    "create": "Create",
+    "delete": "Delete",
+    "togglePassword": "Show or hide password",
+    "cancel": "Cancel",
+    "add": "Add"
+  },
+  "format": {
+    "days": "{{d}} d {{h}} h",
+    "hours": "{{h}} h {{m}} min",
+    "minutes": "{{m}} min"
+  },
+  "nav": {
+    "dashboard": "Dashboard",
+    "players": "Players",
+    "settings": "Settings",
+    "console": "Console",
+    "users": "Users",
+    "account": "My account"
+  },
   "layout": {
     "toggleSidebar": "Show or hide the menu",
     "userMenu": "User menu",
@@ -10,7 +29,11 @@
     "offlineText": "Check your connection, or whether the container is running.",
     "livePaused": "Not live",
     "livePausedHint": "The connection for live updates is interrupted. What you see may be out of date.",
-    "theme": { "light": "Light", "dark": "Dark", "system": "As the system" },
+    "theme": {
+      "light": "Light",
+      "dark": "Dark",
+      "system": "As the system"
+    },
     "themeTooltip": "Theme: {{theme}}"
   },
   "auth": {
@@ -34,7 +57,12 @@
     "closedHint": "Ask an admin to create an account for you.",
     "backToSignIn": "Back to sign-in"
   },
-  "account": { "saved": "Saved", "changePassword": "Change password", "currentPassword": "Current password", "passwordChanged": "Password changed. Other devices were signed out." },
+  "account": {
+    "saved": "Saved",
+    "changePassword": "Change password",
+    "currentPassword": "Current password",
+    "passwordChanged": "Password changed. Other devices were signed out."
+  },
   "state": {
     "not_installed": "Not installed",
     "installing": "Installing",
@@ -54,7 +82,7 @@
     "accessOpen": "Everyone who can reach the server",
     "accessOpenHint": "Fine for a home network.",
     "accessList": "Only players on the allowlist",
-    "accessListHint": "The list is empty at first. Add players in the console: allowlist add \"Gamertag\"",
+    "accessListHint": "The list is empty at first. Add players on the Players page.",
     "eula": "I accept the",
     "eulaLink": "Minecraft EULA",
     "install": "Install and start",
@@ -146,7 +174,10 @@
     "createdUser": "User {{name}} created",
     "initialPassword": "Initial password",
     "role": "Role",
-    "roles": { "admin": "Admin", "user": "User" },
+    "roles": {
+      "admin": "Admin",
+      "user": "User"
+    },
     "adminHint": "Admins can do everything, including managing users.",
     "permissions": "Permissions",
     "permissionsHint": "Everyone can see the status and who is online.",
@@ -154,12 +185,30 @@
     "registrationHint": "New accounts can only view until you give them permissions."
   },
   "permissions": {
-    "power": { "label": "Start and stop", "hint": "Start, stop and restart the server" },
-    "players": { "label": "Players", "hint": "Kick players, change the allowlist and in-game roles" },
-    "settings": { "label": "Settings", "hint": "Change the server's settings" },
-    "console": { "label": "Console", "hint": "Run any command. This can do almost everything in the game, including making players operators." },
-    "worlds": { "label": "Worlds", "hint": "Worlds, backups and add-ons, including downloading and replacing them" },
-    "updates": { "label": "Updates", "hint": "Install Minecraft server versions" }
+    "power": {
+      "label": "Start and stop",
+      "hint": "Start, stop and restart the server"
+    },
+    "players": {
+      "label": "Players",
+      "hint": "Kick players, change the allowlist and in-game roles"
+    },
+    "settings": {
+      "label": "Settings",
+      "hint": "Change the server's settings"
+    },
+    "console": {
+      "label": "Console",
+      "hint": "Run any command. This can do almost everything in the game, including making players operators."
+    },
+    "worlds": {
+      "label": "Worlds",
+      "hint": "Worlds, backups and add-ons, including downloading and replacing them"
+    },
+    "updates": {
+      "label": "Updates",
+      "hint": "Install Minecraft server versions"
+    }
   },
   "errors": {
     "title": "That didn't work",
@@ -200,6 +249,115 @@
     "download_failed": "Downloading Minecraft server {{version}} failed: {{reason}}",
     "archive_invalid": "The downloaded server files can't be used: {{reason}}",
     "start_failed": "The server ended while starting ({{reason}}). The console shows why.",
-    "crashed": "The server ended unexpectedly ({{reason}})."
+    "crashed": "The server ended unexpectedly ({{reason}}).",
+    "setting_invalid": "This value is not possible for the setting {{key}}. Nothing was saved.",
+    "settings_changed": "The settings were changed by someone else meanwhile. Copy your changes, then reload.",
+    "file_damaged": "{{file}} is damaged. Please correct it in the server's folder.",
+    "gamertag_format": "This is not a gamertag.",
+    "kick_reason_format": "The reason can't contain quotes or backslashes.",
+    "player_offline": "This player is not online any more.",
+    "already_allowlisted": "This player is already on the allowlist."
+  },
+  "restart": {
+    "title": "Restart needed",
+    "text": "Some changed settings take effect when the server restarts.",
+    "now": "Restart now"
+  },
+  "settings": {
+    "file": "File",
+    "form": "Form",
+    "search": "Search settings",
+    "nothing": "No setting matches.",
+    "saved": "Settings saved",
+    "unsaved_one": "{{count}} unsaved change",
+    "unsaved_other": "{{count}} unsaved changes",
+    "discard": "Discard",
+    "leave": "Leave without saving your changes?",
+    "reset": "Back to the default ({{value}})",
+    "empty": "empty",
+    "invalid": "This value is not possible here.",
+    "on": "On",
+    "off": "Off",
+    "more": "Show more",
+    "less": "Show less",
+    "range": "{{min}} to {{max}}",
+    "from": "{{min}} or more",
+    "orWord": "{{range}}, or \"{{word}}\"",
+    "fileHint": "The server's server.properties. Comments and settings this app does not know are kept.",
+    "levelNameHint": "Another name loads the world of that name, or creates a new one.",
+    "groups": {
+      "general": "General",
+      "world": "World",
+      "players": "Players",
+      "network": "Network",
+      "performance": "Performance",
+      "anticheat": "Movement and cheat checks",
+      "logging": "Logging and diagnostics",
+      "scripting": "Script debugging",
+      "other": "Other"
+    },
+    "names": {
+      "server-name": "Server name",
+      "max-players": "Maximum players",
+      "allow-list": "Only players on the allowlist",
+      "enable-lan-visibility": "Visible on the LAN",
+      "online-mode": "Require Xbox sign-in",
+      "level-name": "World",
+      "level-seed": "Seed for new worlds",
+      "gamemode": "Game mode",
+      "force-gamemode": "Force the game mode",
+      "difficulty": "Difficulty",
+      "allow-cheats": "Cheats",
+      "texturepack-required": "Require the resource packs",
+      "default-player-permission-level": "Permission level of new players",
+      "player-idle-timeout": "Kick idle players after (minutes)",
+      "allow-player-joining": "Players can join",
+      "chat-restriction": "Chat restriction",
+      "disable-player-interaction": "No interaction between players",
+      "disable-custom-skins": "No custom skins",
+      "disable-client-vibrant-visuals": "No Vibrant Visuals",
+      "server-port": "Port",
+      "server-udp-ports": "UDP ports for game traffic",
+      "server-ip": "Listen on address",
+      "server-public-ip": "Public address",
+      "compression-threshold": "Compress data from (bytes)",
+      "compression-algorithm": "Compression",
+      "view-distance": "View distance (chunks)",
+      "tick-distance": "Simulation distance (chunks)",
+      "max-threads": "Maximum threads"
+    }
+  },
+  "players": {
+    "listOff": "The allowlist is off: everyone who can reach the server may join.",
+    "listOn": "Only players on the allowlist may join.",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "addLabel": "Add to the allowlist",
+    "addHint": "Gamertag, as shown in Minecraft",
+    "added": "{{name}} is on the allowlist",
+    "player": "Player",
+    "allowlist": "Allowlist",
+    "level": "Permission level",
+    "lastSeen": "Last seen",
+    "played": "Played",
+    "online": "Online",
+    "never": "Not yet",
+    "none": "Nobody has joined yet, and the allowlist is empty.",
+    "unknown": "Unknown player",
+    "needsJoin": "Can be set once the player has joined",
+    "onList": "{{name}} is on the allowlist",
+    "kick": "Kick",
+    "kickTitle": "Kick {{name}}",
+    "kickReason": "Reason",
+    "kickReasonHint": "Optional. Shown to the player.",
+    "kickHint": "Kicked players can join again. To keep someone out, turn on the allowlist and take them off it.",
+    "kicked": "{{name}} was kicked",
+    "defaultLevel": "Default ({{level}})",
+    "levels": {
+      "visitor": "Visitor",
+      "member": "Member",
+      "operator": "Operator"
+    },
+    "levelHint": "Visitors can look around but not change anything. Operators can use commands in the game."
   }
 }

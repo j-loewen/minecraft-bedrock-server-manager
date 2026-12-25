@@ -30,6 +30,7 @@ packages/shared/           zod schemas and types used by both sides (TS source, 
 - **Every route checks access**: `requireUser` (status), `requirePermission(req, …)`, or `requireAdmin` (users). Add new routes to the table in `test/server.test.ts`. Permission ids are stored: never rename one.
 - **Console lines go only to users with `console`**, also in the event stream. A stream keeps the rights it was opened with, so call `live.endUser` after changing them.
 - **Anything sent to BDS is one line** (`commandSchema`); quote player names.
+- **Settings**: types and groups are in `packages/shared/src/settings.ts`; explanations and defaults come from the file Mojang ships. A test fails when `dev/server.properties` has keys missing there. `LIVE_SETTINGS` (service.ts) are applied without a restart.
 - **`stop` goes through `BedrockService`**, or the end of the process counts as a crash.
 - **BDS is only downloaded from minecraft.net**, also when the fallback list names the address.
 - **Updates keep users' files** (`KEEP`, `MIXED`, `FOREIGN` in installer.ts).

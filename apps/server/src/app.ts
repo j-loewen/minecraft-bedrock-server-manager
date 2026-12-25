@@ -17,7 +17,9 @@ import { adminRoutes } from './routes/admin';
 import { authRoutes } from './routes/auth';
 import { liveRoutes } from './routes/live';
 import { meRoutes } from './routes/me';
+import { playerRoutes } from './routes/players';
 import { serverRoutes } from './routes/server';
+import { settingsRoutes } from './routes/settings';
 
 const CSP = [
   "default-src 'self'",
@@ -87,6 +89,8 @@ export async function buildApp(config: AppConfig, db: Db) {
   await app.register(meRoutes, { db });
   await app.register(adminRoutes, { db, config });
   await app.register(serverRoutes, { bedrock });
+  await app.register(settingsRoutes, { bedrock });
+  await app.register(playerRoutes, { db, config, bedrock });
   await app.register(liveRoutes, { db, config });
 
   const webDist = config.webDist;

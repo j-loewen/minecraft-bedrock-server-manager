@@ -47,6 +47,7 @@ export function client(app: FastifyInstance) {
   return {
     /** The session cookie header (for real HTTP requests, e.g. the event stream). */
     cookie: () => cookie,
+    request,
     get: (url: string) => request('GET', url),
     post: (url: string, body?: unknown) => request('POST', url, body),
     patch: (url: string, body?: unknown) => request('PATCH', url, body),
