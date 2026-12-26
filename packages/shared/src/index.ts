@@ -8,4 +8,6 @@ export * from './players';
 export * from './worlds';
 export * from './addons';
 export * from './updates';
+export * from './activity';
+export * from './schedule';
 export * from './live';

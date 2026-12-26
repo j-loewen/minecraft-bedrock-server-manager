@@ -323,6 +323,7 @@ export class AddonService {
         );
       });
       this.publish();
+      return pack.name;
     });
 
   // ---- Scripts

@@ -199,6 +199,8 @@ describe('permissions', () => {
     ['POST', '/api/updates/check', undefined, ['updates']],
     ['POST', '/api/updates/install', { version: 'x' }, ['updates']],
     ['PUT', '/api/updates/settings', { auto: false, hour: 4 }, ['updates']],
+    ['GET', '/api/server/schedule', undefined, ['power']],
+    ['PUT', '/api/server/schedule', {}, ['power']],
     ['POST', '/api/console', { command: 'stop' }, ['console', 'power']],
   ];
 

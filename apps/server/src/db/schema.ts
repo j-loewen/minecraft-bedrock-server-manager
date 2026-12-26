@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
-import type { Permission, Role, UserPrefs } from '@bedrock/shared';
+import type { ActivityAction, ActivityParams, Permission, Role, UserPrefs } from '@bedrock/shared';
 
 const now = sql`(cast(unixepoch('subsec') * 1000 as integer))`;
 
@@ -49,6 +49,15 @@ export const players = sqliteTable('players', {
   lastSeen: integer('last_seen', { mode: 'timestamp_ms' }).notNull(),
   /** Time on the server, without the current visit. */
   playSeconds: integer('play_seconds').notNull().default(0),
+});
+
+/** Who did what. The name is kept as it was, also when the user is gone; null is the app itself. */
+export const activity = sqliteTable('activity', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  at: integer('at', { mode: 'timestamp_ms' }).notNull().default(now),
+  user: text('user'),
+  action: text('action').$type<ActivityAction>().notNull(),
+  params: text('params', { mode: 'json' }).$type<ActivityParams>().notNull().default({}),
 });
 
 export type UserRow = typeof users.$inferSelect;

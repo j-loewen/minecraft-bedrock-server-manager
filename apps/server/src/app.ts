@@ -17,6 +17,7 @@ import { HttpError } from './lib/errors';
 import { acceptUploads } from './lib/upload';
 import { LiveHub } from './live/hub';
 import authPlugin from './plugins/auth';
+import { activityRoutes } from './routes/activity';
 import { addonRoutes } from './routes/addons';
 import { adminRoutes } from './routes/admin';
 import { authRoutes } from './routes/auth';
@@ -27,6 +28,8 @@ import { serverRoutes } from './routes/server';
 import { settingsRoutes } from './routes/settings';
 import { updateRoutes } from './routes/updates';
 import { worldRoutes } from './routes/worlds';
+import { ActivityLog } from './services/activity';
+import { RestartScheduler } from './services/restart-schedule';
 
 const CSP = [
   "default-src 'self'",
@@ -47,6 +50,8 @@ declare module 'fastify' {
     bedrock: BedrockService;
     worlds: WorldService;
     updates: UpdateService;
+    schedule: RestartScheduler;
+    activity: ActivityLog;
   }
 }
 
@@ -83,16 +88,21 @@ export async function buildApp(config: AppConfig, db: Db) {
   // Open event streams are ended before the server closes, or shutdown would wait for them.
   const live = new LiveHub();
   app.decorate('live', live);
-  const bedrock = new BedrockService(config, db, live, app.log);
+  const activity = new ActivityLog(db, live, app.log);
+  app.decorate('activity', activity);
+  const bedrock = new BedrockService(config, db, live, app.log, activity);
   app.decorate('bedrock', bedrock);
-  const worlds = new WorldService(config, db, live, bedrock, app.log);
+  const worlds = new WorldService(config, db, live, bedrock, app.log, activity);
   app.decorate('worlds', worlds);
-  const updates = new UpdateService(config, db, live, bedrock, worlds, app.log);
+  const updates = new UpdateService(config, db, live, bedrock, worlds, app.log, activity);
   app.decorate('updates', updates);
+  const schedule = new RestartScheduler(db, live, bedrock, activity, app.log);
+  app.decorate('schedule', schedule);
   app.addHook('preClose', async () => live.closeAll());
   app.addHook('onClose', async () => {
     worlds.close();
     updates.close();
+    schedule.close();
     await bedrock.close();
   });
 
@@ -109,6 +119,7 @@ export async function buildApp(config: AppConfig, db: Db) {
   await app.register(authRoutes, { db, config });
   await app.register(meRoutes, { db });
   await app.register(adminRoutes, { db, config });
+  await app.register(activityRoutes);
   await app.register(serverRoutes, { bedrock });
   await app.register(settingsRoutes, { bedrock });
   await app.register(playerRoutes, { db, config, bedrock });

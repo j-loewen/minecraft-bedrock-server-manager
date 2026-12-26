@@ -7,6 +7,7 @@ import type { ConnectionCheck, ServerStatus } from '@bedrock/shared';
 import { translateError } from '../api';
 import { useCan } from '../auth';
 import { confirmPlayers, RestartNotice } from '../components/RestartNotice';
+import { RestartScheduleCard } from '../components/RestartScheduleCard';
 import { StateBadge } from '../components/StateBadge';
 import { useConnection, useServer, useServerAction, useSetup, useUpdates } from '../data';
 import { clockTime, duration } from '../lib/format';
@@ -182,6 +183,7 @@ function Overview({ server }: { server: ServerStatus }) {
           )}
         </Card>
       </SimpleGrid>
+      <RestartScheduleCard />
       <Connection />
     </>
   );

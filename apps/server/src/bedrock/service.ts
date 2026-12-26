@@ -9,6 +9,7 @@ import type { Db } from '../db';
 import { badRequest, conflict, HttpError } from '../lib/errors';
 import { readText, writeFileAtomic } from '../lib/files';
 import type { LiveHub } from '../live/hub';
+import type { ActivityLog } from '../services/activity';
 import { recordJoin, recordLeave } from '../services/seen-players';
 import { getSetting, setSetting } from '../services/settings';
 import { DEFAULT_PROPERTIES, install, installedVersion, latestRelease } from './installer';
@@ -84,6 +85,7 @@ export class BedrockService {
     private db: Db,
     private live: LiveHub,
     private logger: FastifyBaseLogger,
+    private activity: ActivityLog,
   ) {
     this.state = installedVersion(config.serverDir) ? 'stopped' : 'not_installed';
   }
@@ -423,6 +425,11 @@ export class BedrockService {
     this.publish();
   }
 
+  /** Tells the players something in the chat. */
+  say(text: string) {
+    if (this.state === 'running') this.send(`say ${text}`);
+  }
+
   /** Makes a running server read a file again that the app changed. */
   reload(what: 'allowlist' | 'permission') {
     if (this.state === 'running') this.send(`${what} reload`);
@@ -502,6 +509,7 @@ export class BedrockService {
 
     this.crashes++;
     this.note(`The server ended unexpectedly (${reason})`, 'error');
+    this.activity.record('server_crashed', { reason });
     this.error = { code: wasStarting ? 'start_failed' : 'crashed', params: { reason } };
     if (this.crashes <= MAX_RESTARTS) {
       const delay = this.config.restartDelayMs * 2 ** (this.crashes - 1);

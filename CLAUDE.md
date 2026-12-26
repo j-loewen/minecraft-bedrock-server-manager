@@ -36,6 +36,7 @@ packages/shared/           zod schemas and types used by both sides (TS source, 
 - **Backups are files, not rows**: `<world>.<UTC time>.<kind>.mcworld`. Never rename a kind. Write to `.partial-*` first, then rename.
 - **Packs**: worlds name the exact version of a pack (`world_*_packs.json`), so replacing a pack updates those entries. Mojang's own packs (listed in `.installed.json`) are never shown or changed. Manifests are read with `parseLooseJson`. After changes to files the running server has read, call `bedrock.needsRestart()`.
 - **`applyRelease` returns an undo**: everything it replaces must go through `putAway`.
+- **Everything users change is recorded**: call `logActivity(req, action, params)` after it worked; services use `activity.record`. Each action in `ACTIVITY_ACTIONS` needs a text in `activity.actions`. Never rename one, and never put secrets in params.
 - **Uploads are streams** (`application/octet-stream`): check access before reading the body.
 - **BDS is only downloaded from minecraft.net**, also when the fallback list names the address.
 - **Updates keep users' files** (`KEEP`, `MIXED`, `FOREIGN` in installer.ts).

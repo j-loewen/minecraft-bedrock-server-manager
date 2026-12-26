@@ -17,6 +17,7 @@ import type { Db } from '../db';
 import { conflict, parse } from '../lib/errors';
 import { publishChange } from '../live/hub';
 import { requirePermission } from '../plugins/auth';
+import { logActivity } from '../services/activity';
 import { seenPlayers } from '../services/seen-players';
 
 type Params = { Params: { xuid: string } };
@@ -81,6 +82,7 @@ export async function playerRoutes(app: FastifyInstance, { db, config, bedrock }
     const entries = readAllowlist(dir);
     if (entries.some((e) => isEntryOf(e, { name, xuid }))) throw conflict('This player is already on the allowlist', 'already_allowlisted');
     writeAllowlist(dir, [...entries, { ignoresPlayerLimit, name, ...(xuid && { xuid }) }]);
+    logActivity(req, 'player_allowed', { name });
     return changed(req, 'allowlist');
   });
 
@@ -89,6 +91,7 @@ export async function playerRoutes(app: FastifyInstance, { db, config, bedrock }
     bedrock.assertInstalled();
     const player = parse(allowlistRemoveSchema, req.body);
     writeAllowlist(dir, readAllowlist(dir).filter((e) => !isEntryOf(e, player)));
+    logActivity(req, 'player_disallowed', { name: player.name ?? player.xuid ?? '' });
     return changed(req, 'allowlist');
   });
 
@@ -99,6 +102,7 @@ export async function playerRoutes(app: FastifyInstance, { db, config, bedrock }
     const { level } = parse(playerLevelSchema, req.body);
     const others = readPermissions(dir).filter((e) => e.xuid !== xuid);
     writePermissions(dir, level ? [...others, { permission: level, xuid }] : others);
+    logActivity(req, 'player_level', { name: seenPlayers(db).find((p) => p.xuid === xuid)?.name ?? xuid, level: level ?? 'default' });
     return changed(req, 'permission');
   });
 
@@ -106,8 +110,10 @@ export async function playerRoutes(app: FastifyInstance, { db, config, bedrock }
     const { user } = requirePermission(req, 'players');
     const xuid = parse(xuidSchema, req.params.xuid);
     const { reason } = parse(kickSchema, req.body ?? {});
-    if (!bedrock.onlinePlayer(xuid)) throw conflict('This player is not online', 'player_offline');
+    const player = bedrock.onlinePlayer(xuid);
+    if (!player) throw conflict('This player is not online', 'player_offline');
     bedrock.command(`kick ${xuid}${reason && ` "${reason}"`}`, user.username);
+    logActivity(req, 'player_kicked', { name: player.name });
     return reply.code(204).send();
   });
 }

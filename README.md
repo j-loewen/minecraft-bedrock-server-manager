@@ -2,7 +2,7 @@
 
 A Minecraft Bedrock Dedicated Server with a web UI, in one Docker container.
 
-> Work in progress. So far: set-up, start/stop, live console, settings, players (allowlist, permission levels, kick), worlds and backups, add-ons, updates, connection check, users with permissions. To come: scheduled restarts, activity log, world options such as experiments.
+> Work in progress. So far: set-up, start/stop, live console, settings, players (allowlist, permission levels, kick), worlds and backups, add-ons, updates, scheduled restarts, activity log, connection check, users with permissions. To come: quick actions in the console, world options such as experiments.
 
 ## Start
 
@@ -46,6 +46,12 @@ The Add-ons page takes `.mcaddon`, `.mcpack` and `.zip` files with behavior and 
 ## Updates
 
 Minecraft on phones, consoles and PCs updates itself and then can't join an older server. The Updates page installs new versions of the server by hand, or automatically at an hour of your choice when nobody is playing (off by default). The world is backed up first, and the old version is put back if the new one does not start. Older versions can be installed too.
+
+## Scheduled restarts and activity
+
+The dashboard has a schedule for restarts, for users who may start and stop the server. Players are warned in the chat 10, 5 and 1 minutes before, or the restart is skipped while someone plays. Times are in the container's time zone (`TZ` in `.env`).
+
+Admins see on the Activity page who did what, including commands from the console.
 
 ## Development
 

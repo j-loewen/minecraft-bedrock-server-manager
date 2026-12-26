@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { AppShell, Avatar, Badge, Burger, Button, Center, Group, Loader, Menu, NavLink, Stack, Text, Title, Tooltip, UnstyledButton } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconAdjustments, IconChevronDown, IconCloudOff, IconDownload, IconLayoutDashboard, IconLogout, IconPuzzle, IconTerminal2, IconUserCircle, IconUsers, IconUsersGroup, IconWorld } from '@tabler/icons-react';
+import { IconAdjustments, IconChevronDown, IconCloudOff, IconDownload, IconHistory, IconLayoutDashboard, IconLogout, IconPuzzle, IconTerminal2, IconUserCircle, IconUsers, IconUsersGroup, IconWorld } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { useCan, useLogout, useMe } from '../auth';
 import { useLiveUpdates, type LiveStatus } from '../live';
@@ -45,6 +45,7 @@ export function AppLayout() {
     { to: '/console', label: t('nav.console'), icon: IconTerminal2, show: can('console') },
     { to: '/updates', label: t('nav.updates'), icon: IconDownload, show: can('updates') },
     { to: '/users', label: t('nav.users'), icon: IconUsers, show: me.role === 'admin' },
+    { to: '/activity', label: t('nav.activity'), icon: IconHistory, show: me.role === 'admin' },
   ] as const;
 
   return (

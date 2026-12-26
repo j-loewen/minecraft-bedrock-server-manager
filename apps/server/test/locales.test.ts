@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CHECK_IDS, ERROR_CODES } from '@bedrock/shared';
+import { ACTIVITY_ACTIONS, BACKUP_KINDS, CHECK_IDS, ERROR_CODES } from '@bedrock/shared';
 
 const ROOT = path.resolve(import.meta.dirname, '../../..');
 const LOCALES = path.join(ROOT, 'apps/web/src/locales');
@@ -50,7 +50,9 @@ describe('English texts', () => {
     expect(plural.filter((k) => !en.has(`${k}_one`) || !en.has(`${k}_other`))).toEqual([]);
   });
 
-  it('has every error code and connection check', () => {
+  it('has every error code, action, kind of backup and connection check', () => {
+    expect(ACTIVITY_ACTIONS.filter((action) => !enKeys.has(`activity.actions.${action}`))).toEqual([]);
+    expect(BACKUP_KINDS.filter((kind) => !enKeys.has(`backups.kinds.${kind}`))).toEqual([]);
     expect(ERROR_CODES.filter((code) => !enKeys.has(`errors.${code}`))).toEqual([]);
     const source = fs.readFileSync(path.join(ROOT, 'apps/server/src/bedrock/network-check.ts'), 'utf8');
     const ids = [...new Set([...source.matchAll(/id: '(\w+)'/g)].map((m) => m[1]!))];

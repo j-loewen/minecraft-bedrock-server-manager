@@ -12,7 +12,7 @@ export type LiveEvent =
   /** My account (preferences, role, permissions) changed. */
   | { kind: 'me' };
 
-export type LiveArea = 'users' | 'settings' | 'players' | 'worlds' | 'addons' | 'updates';
+export type LiveArea = 'users' | 'settings' | 'players' | 'worlds' | 'addons' | 'updates' | 'activity' | 'schedule';
 
 /** Each browser tab sends a random id, so it is not told about its own changes. */
 export const TAB_HEADER = 'x-bedrock-tab';

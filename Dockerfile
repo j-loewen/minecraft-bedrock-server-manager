@@ -1,7 +1,9 @@
 # syntax=docker/dockerfile:1
 
 # Debian, not Alpine: the Minecraft server is built for glibc. amd64 only, like the server.
-FROM node:24-trixie-slim AS base
+# Not just node:24: a cached older image has outdated time zones (24.24 knows that Manitoba stays
+# on UTC-5 since October 2026), and scheduled restarts would be an hour off.
+FROM node:24.24-trixie-slim AS base
 WORKDIR /app
 
 # ---- Build: install workspace deps, build the web app and bundle the server ------------

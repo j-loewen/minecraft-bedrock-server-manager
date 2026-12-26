@@ -15,6 +15,13 @@
       "when": 1798177611662,
       "tag": "0001_players",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798261185280,
+      "tag": "0002_activity",
+      "breakpoints": true
     }
   ]
 }

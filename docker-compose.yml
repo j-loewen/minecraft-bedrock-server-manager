@@ -11,8 +11,10 @@ services:
     # Minecraft saves the world when it stops; do not cut that short.
     stop_grace_period: 60s
     volumes:
-      - /etc/localtime:/etc/localtime:ro
       - ./data:/data
+    environment:
+      # For schedules and logs. Set TZ in .env to change it.
+      TZ: ${TZ:-America/Winnipeg}
     # Optional settings, see .env.example.
     env_file:
       - path: .env

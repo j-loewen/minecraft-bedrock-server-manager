@@ -24,6 +24,7 @@ export async function authRoutes(app: FastifyInstance, { db, config }: { db: Db;
   app.post('/api/auth/register', { config: authRateLimit }, async (req, reply) => {
     const user = await registerUser(db, parse(registerSchema, req.body), config);
     signIn(reply, user.id, req.headers['user-agent']);
+    app.activity.record('user_registered', {}, user.username);
     app.live.publish({ kind: 'changed', area: 'users' });
     return reply.code(201).send(toUserDto(user));
   });

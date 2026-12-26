@@ -1,6 +1,7 @@
 import { createRootRoute, createRoute, createRouter, Outlet } from '@tanstack/react-router';
 import { AppLayout } from './components/AppLayout';
 import { AccountPage } from './pages/AccountPage';
+import { ActivityPage } from './pages/ActivityPage';
 import { AddonsPage } from './pages/AddonsPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { LoginPage, RegisterPage } from './pages/AuthPages';
@@ -24,13 +25,14 @@ const settingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/sett
 const worldsRoute = createRoute({ getParentRoute: () => appRoute, path: '/worlds', component: WorldsPage });
 const addonsRoute = createRoute({ getParentRoute: () => appRoute, path: '/addons', component: AddonsPage });
 const updatesRoute = createRoute({ getParentRoute: () => appRoute, path: '/updates', component: UpdatesPage });
+const activityRoute = createRoute({ getParentRoute: () => appRoute, path: '/activity', component: ActivityPage });
 const usersRoute = createRoute({ getParentRoute: () => appRoute, path: '/users', component: AdminUsersPage });
 const accountRoute = createRoute({ getParentRoute: () => appRoute, path: '/account', component: AccountPage });
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
   registerRoute,
-  appRoute.addChildren([dashboardRoute, playersRoute, worldsRoute, addonsRoute, settingsRoute, consoleRoute, updatesRoute, usersRoute, accountRoute]),
+  appRoute.addChildren([dashboardRoute, playersRoute, worldsRoute, addonsRoute, settingsRoute, consoleRoute, updatesRoute, usersRoute, activityRoute, accountRoute]),
 ]);
 
 export const router = createRouter({ routeTree, defaultPreload: 'intent' });

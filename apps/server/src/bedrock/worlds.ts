@@ -13,6 +13,7 @@ import { readText } from '../lib/files';
 import { createZip, extractZip } from '../lib/zip';
 import type { LiveHub } from '../live/hub';
 import { seenPlayers } from '../services/seen-players';
+import type { ActivityLog } from '../services/activity';
 import { getSetting, setSetting } from '../services/settings';
 import type { BedrockService, SavedFile } from './service';
 
@@ -71,6 +72,7 @@ export class WorldService {
     private live: LiveHub,
     private bedrock: BedrockService,
     private logger: FastifyBaseLogger,
+    private activity: ActivityLog,
   ) {
     this.worldsDir = path.join(config.serverDir, 'worlds');
     this.backupsDir = path.join(config.dataDir, 'backups');
@@ -257,8 +259,10 @@ export class WorldService {
     if (!players.length && !seenPlayers(this.db).some((p) => p.lastSeen.getTime() > lastAt)) return;
     try {
       await this.exclusive(() => this.makeBackup(world, 'automatic'));
+      this.activity.record('backup_made', { name: world });
     } catch (err) {
       this.logger.error({ err }, 'the automatic backup failed');
+      this.activity.record('backup_failed', { name: world });
       this.bedrock.note(`The automatic backup failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
     }
   }

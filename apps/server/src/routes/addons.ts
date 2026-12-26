@@ -6,6 +6,7 @@ import type { AppConfig } from '../config';
 import { parse } from '../lib/errors';
 import { uploadBody } from '../lib/upload';
 import { requirePermission } from '../plugins/auth';
+import { logActivity } from '../services/activity';
 
 type Id = { Params: { id: string } };
 
@@ -19,18 +20,22 @@ export async function addonRoutes(app: FastifyInstance, { config, addons }: { co
   app.post('/api/addons/upload', async (req, reply) => {
     requirePermission(req, 'worlds');
     const { world } = parse(uploadAddonSchema, req.query);
-    return reply.code(201).send({ names: await addons.upload(uploadBody(req, config), world) });
+    const names = await addons.upload(uploadBody(req, config), world);
+    logActivity(req, 'addon_installed', { names: names.join(', ') });
+    return reply.code(201).send({ names });
   });
 
   app.put<{ Params: { world: string } }>('/api/addons/worlds/:world', async (req) => {
     requirePermission(req, 'worlds');
     await addons.setWorldPacks(req.params.world, parse(worldPacksSchema, req.body));
+    logActivity(req, 'addons_changed', { name: req.params.world });
     return addons.read();
   });
 
   app.put('/api/addons/scripts', async (req) => {
     requirePermission(req, 'worlds');
     await addons.saveScriptConfig(parse(scriptConfigSchema, req.body));
+    logActivity(req, 'scripts_changed');
     return addons.read();
   });
 
@@ -41,7 +46,7 @@ export async function addonRoutes(app: FastifyInstance, { config, addons }: { co
 
   app.delete<Id>('/api/addons/packs/:id', async (req) => {
     requirePermission(req, 'worlds');
-    await addons.remove(req.params.id);
+    logActivity(req, 'addon_deleted', { name: await addons.remove(req.params.id) });
     return addons.read();
   });
 }

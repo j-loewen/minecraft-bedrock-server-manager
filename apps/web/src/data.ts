@@ -1,5 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AddonsDto, AllowlistAddInput, AllowlistRemoveInput, BackupSettings, ConnectionReport, CreateWorldInput, LogLine, PlayerLevel, PlayersDto, ReplaceSettingsInput, ServerStatus, SettingsDto, SetupInput, ScriptConfigInput, UpdateSettings, UpdateSettingsInput, UpdatesDto, WorldPacksInput, WorldsDto } from '@bedrock/shared';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { ActivityPage, AddonsDto, AllowlistAddInput, AllowlistRemoveInput, BackupSettings, ConnectionReport, CreateWorldInput, LogLine, PlayerLevel, PlayersDto, ReplaceSettingsInput, RestartSchedule, RestartScheduleDto, ServerStatus, SettingsDto, SetupInput, ScriptConfigInput, UpdateSettings, UpdateSettingsInput, UpdatesDto, WorldPacksInput, WorldsDto } from '@bedrock/shared';
 import { api, upload } from './api';
 import { useCan } from './auth';
 import { notifyError } from './lib/notify';
@@ -13,6 +13,8 @@ export const keys = {
   worlds: ['worlds'] as const,
   addons: ['addons'] as const,
   updates: ['updates'] as const,
+  activity: ['activity'] as const,
+  schedule: ['schedule'] as const,
   users: ['admin', 'users'] as const,
 };
 
@@ -128,3 +130,18 @@ export function useUpdates() {
 export const useCheckUpdates = () => useSaving(keys.updates, () => api<UpdatesDto>('/api/updates/check', 'POST'));
 export const useInstallUpdate = () => useSaving(keys.updates, (version: string | undefined) => api<UpdatesDto>('/api/updates/install', 'POST', { version }));
 export const useUpdatePolicy = () => useSaving(keys.updates, (input: UpdateSettings) => api<UpdatesDto>('/api/updates/settings', 'PUT', input));
+
+export function useSchedule() {
+  const can = useCan();
+  return useQuery({ queryKey: keys.schedule, queryFn: () => api<RestartScheduleDto>('/api/server/schedule'), enabled: can('power'), refetchInterval: 60_000 });
+}
+export const useSaveSchedule = () => useSaving(keys.schedule, (input: RestartSchedule) => api<RestartScheduleDto>('/api/server/schedule', 'PUT', input));
+
+/** Admins only. */
+export const useActivity = () =>
+  useInfiniteQuery({
+    queryKey: keys.activity,
+    queryFn: ({ pageParam }) => api<ActivityPage>(`/api/activity${pageParam === null ? '' : `?before=${pageParam}`}`),
+    initialPageParam: null as number | null,
+    getNextPageParam: (last) => (last.more ? (last.entries.at(-1)?.id ?? null) : null),
+  });
