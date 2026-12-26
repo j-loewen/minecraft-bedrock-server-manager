@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ActivityPage, AddonsDto, AllowlistAddInput, AllowlistRemoveInput, BackupSettings, ConnectionReport, CreateWorldInput, LogLine, PlayerLevel, PlayersDto, ReplaceSettingsInput, RestartSchedule, RestartScheduleDto, ServerStatus, SettingsDto, SetupInput, ScriptConfigInput, UpdateSettings, UpdateSettingsInput, UpdatesDto, WorldPacksInput, WorldsDto } from '@bedrock/shared';
+import type { ActivityPage, AddonsDto, AllowlistAddInput, AllowlistRemoveInput, BackupSettings, ConnectionReport, CreateWorldInput, LogLine, PlayerLevel, PlayersDto, QuickActionsDto, ReplaceSettingsInput, RestartSchedule, RestartScheduleDto, ServerStatus, SettingsDto, SetupInput, ScriptConfigInput, UpdateSettings, UpdateSettingsInput, UpdatesDto, WorldPacksInput, WorldsDto } from '@bedrock/shared';
 import { api, upload } from './api';
 import { useCan } from './auth';
 import { notifyError } from './lib/notify';
@@ -8,6 +8,7 @@ export const keys = {
   server: ['server'] as const,
   connection: ['connection'] as const,
   log: ['log'] as const,
+  quick: ['quick'] as const,
   settings: ['settings'] as const,
   players: ['players'] as const,
   worlds: ['worlds'] as const,
@@ -145,3 +146,7 @@ export const useActivity = () =>
     initialPageParam: null as number | null,
     getNextPageParam: (last) => (last.more ? (last.entries.at(-1)?.id ?? null) : null),
   });
+
+/** Asks the running server, so only while the quick actions are open. */
+export const useQuickActions = (enabled: boolean) =>
+  useQuery({ queryKey: keys.quick, queryFn: () => api<QuickActionsDto>('/api/console/quick'), enabled, staleTime: 0 });

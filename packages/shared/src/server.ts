@@ -66,6 +66,14 @@ export const commandSchema = z.object({
 });
 export type CommandInput = z.infer<typeof commandSchema>;
 
+/** What the quick actions need to know. */
+export interface QuickActionsDto {
+  /** The world's game rules as the server lists them, e.g. pvp → "true"; null: it did not tell. */
+  rules: Record<string, string> | null;
+  /** Time and weather can only be changed with cheats. */
+  cheats: boolean;
+}
+
 export interface LogLine {
   /** Counts up; starts again when the app restarts. */
   id: number;

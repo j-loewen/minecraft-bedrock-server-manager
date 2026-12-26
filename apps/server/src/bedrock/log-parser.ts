@@ -14,6 +14,12 @@ export function parseLine(raw: string): { level: LogLine['level']; text: string 
   return { level, text: m ? raw.slice(m[0].length) : raw };
 }
 
+/** "pvp = true, spawnradius = 10" → its pairs; null: another kind of line. */
+export function parseRules(text: string): [string, string][] | null {
+  if (!/^\w+ ?[=:] ?[\w-]+(, ?\w+ ?[=:] ?[\w-]+)*,?$/.test(text)) return null;
+  return [...text.matchAll(/(\w+) ?[=:] ?([\w-]+)/g)].map((m) => [m[1]!.toLowerCase(), m[2]!]);
+}
+
 /** What a line of the log means for the app. Names can contain spaces, never commas. */
 export function logEvent(text: string): LogEvent | null {
   if (/^Server started\.\s*$/.test(text)) return { type: 'started' };

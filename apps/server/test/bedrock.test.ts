@@ -4,7 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { writeFakeArchive } from '../dev/fake-archive.mjs';
 import { install, installedVersion } from '../src/bedrock/installer';
-import { logEvent, parseLine } from '../src/bedrock/log-parser';
+import { logEvent, parseLine, parseRules } from '../src/bedrock/log-parser';
 import { connectionReport, parseProcNet } from '../src/bedrock/network-check';
 import { parseProperties, updateProperties } from '../src/bedrock/properties';
 import { loadConfig } from '../src/config';
@@ -44,6 +44,14 @@ describe('log', () => {
     expect(logEvent('Player connected: Big Steve, xuid: 2535')).toEqual({ type: 'connected', name: 'Big Steve', xuid: '2535' });
     expect(logEvent('Player disconnected: Big Steve, xuid: 2535, pfid: ab')).toEqual({ type: 'disconnected', name: 'Big Steve', xuid: '2535' });
     expect(logEvent('[Server] Player connected: Fake, xuid: 1')).toBeNull();
+  });
+});
+
+describe('game rules', () => {
+  it('are read from one line or several', () => {
+    expect(parseRules('pvp = true, spawnRadius = 10')).toEqual([['pvp', 'true'], ['spawnradius', '10']]);
+    expect(parseRules('keepInventory=false')).toEqual([['keepinventory', 'false']]);
+    for (const other of ['Server started.', 'Bedrock level/db/CURRENT:16, Bedrock level/level.dat:3', 'Game rule pvp has been updated to true']) expect(parseRules(other)).toBeNull();
   });
 });
 

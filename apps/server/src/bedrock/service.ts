@@ -13,7 +13,7 @@ import type { ActivityLog } from '../services/activity';
 import { recordJoin, recordLeave } from '../services/seen-players';
 import { getSetting, setSetting } from '../services/settings';
 import { DEFAULT_PROPERTIES, install, installedVersion, latestRelease } from './installer';
-import { logEvent, parseLine } from './log-parser';
+import { logEvent, parseLine, parseRules } from './log-parser';
 import { connectionReport, tcpPortInUse } from './network-check';
 import { describeProperties, parseProperties, updateProperties } from './properties';
 
@@ -72,8 +72,9 @@ export class BedrockService {
 
   /** World files are being changed or copied: users can't start or stop the server meanwhile. */
   private reserved = false;
-  /** Takes the server's answers to commands of the app; true: the line is not shown in the log. */
-  private capture: ((text: string) => boolean) | undefined;
+  /** Take the server's answers to commands of the app; true: the line is not shown in the log. */
+  private captures = new Set<(text: string) => boolean>();
+  private askingRules: Promise<Record<string, string> | null> | undefined;
 
   private log: LogLine[] = [];
   private nextLogId = 1;
@@ -189,7 +190,7 @@ export class BedrockService {
   private onLine(raw: string) {
     // eslint-disable-next-line no-control-regex
     const { level, text } = parseLine(raw.replace(/\u001b\[[0-9;]*m/g, '').trimEnd());
-    if (!text || this.capture?.(text)) return;
+    if (!text || [...this.captures].some((capture) => capture(text))) return;
     this.addLog({ kind: 'server', level, text });
     const event = logEvent(text);
     if (!event) return;
@@ -340,14 +341,15 @@ export class BedrockService {
     const write = (command: string) => child.stdin?.write(`${command}\n`);
     let ready = false;
     let files: SavedFile[] | undefined;
-    const capture = (this.capture = (text) => {
+    const capture = (text: string) => {
       if (text.startsWith('Data saved.')) return (ready = true);
       if (ready && text.startsWith(prefix)) {
         files ??= [...text.matchAll(/(.+?):(\d+)(?:, |$)/g)].map((m) => ({ path: m[1]!.slice(prefix.length), length: Number(m[2]) }));
         return true;
       }
       return /^(Saving\.\.\.|A previous save has not been completed|Changes to the world are resumed)/.test(text);
-    });
+    };
+    this.captures.add(capture);
     write('save hold');
     try {
       const until = Date.now() + SAVE_WAIT_MS;
@@ -359,9 +361,7 @@ export class BedrockService {
       return await copy(files);
     } finally {
       write('save resume');
-      setTimeout(() => {
-        if (this.capture === capture) this.capture = undefined;
-      }, 2000).unref();
+      setTimeout(() => this.captures.delete(capture), 2000).unref();
     }
   }
 
@@ -410,6 +410,32 @@ export class BedrockService {
     if (!this.child?.stdin || this.state !== 'running') throw conflict('The server is not running', 'not_running');
     this.addLog({ kind: 'command', level: 'info', text: command, user });
     this.child.stdin.write(`${command}\n`);
+  }
+
+  /** Asks the running server for its world's game rules; null: no answer that makes sense. */
+  gameRules(): Promise<Record<string, string> | null> {
+    if (!this.child?.stdin || this.state !== 'running') throw conflict('The server is not running', 'not_running');
+    // Two at a time would take each other's answers.
+    return (this.askingRules ??= this.askRules().finally(() => (this.askingRules = undefined)));
+  }
+
+  private async askRules() {
+    const rules = new Map<string, string>();
+    const capture = (text: string) => {
+      const pairs = parseRules(text);
+      for (const [name, value] of pairs ?? []) rules.set(name, value);
+      return pairs !== null;
+    };
+    this.captures.add(capture);
+    try {
+      this.child?.stdin?.write('gamerule\n');
+      for (let i = 0; i < 60 && !rules.size; i++) await sleep(50);
+      // In case they come in several lines.
+      if (rules.size) await sleep(100);
+      return rules.size ? Object.fromEntries(rules) : null;
+    } finally {
+      this.captures.delete(capture);
+    }
   }
 
   /** Commands of the app itself: shown in the log without a user. */

@@ -1,10 +1,11 @@
 import { memo, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Navigate } from '@tanstack/react-router';
 import { Button, Group, Text, TextInput, Title } from '@mantine/core';
-import { IconSend } from '@tabler/icons-react';
+import { IconBolt, IconSend } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import type { LogLine } from '@bedrock/shared';
 import { useCan } from '../auth';
+import { QuickActions } from '../components/QuickActions';
 import { useCommand, useLog, useServer } from '../data';
 import { clockTime } from '../lib/format';
 
@@ -24,6 +25,7 @@ export function ConsolePage() {
   const { data: lines } = useLog();
   const send = useCommand();
   const [command, setCommand] = useState('');
+  const [quick, setQuick] = useState(false);
   const history = useRef<string[]>([]);
   /** Position in the history while going through it; its length = the new command. */
   const at = useRef(0);
@@ -60,7 +62,11 @@ export function ConsolePage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 'var(--mantine-spacing-sm)' }}>
-      <Title order={2}>{t('nav.console')}</Title>
+      <Group justify="space-between">
+        <Title order={2}>{t('nav.console')}</Title>
+        <Button variant="default" leftSection={<IconBolt size={16} />} disabled={!running} onClick={() => setQuick((q) => !q)}>{t('quick.title')}</Button>
+      </Group>
+      <QuickActions opened={quick && running} onClose={() => setQuick(false)} />
       <div
         ref={log}
         className="console-log"

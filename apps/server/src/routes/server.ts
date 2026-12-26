@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { can, commandSchema, restartScheduleSchema, setupSchema } from '@bedrock/shared';
+import { can, commandSchema, restartScheduleSchema, setupSchema, type QuickActionsDto } from '@bedrock/shared';
 import type { BedrockService } from '../bedrock/service';
 import { forbidden, parse } from '../lib/errors';
 import { requirePermission, requireUser } from '../plugins/auth';
@@ -62,6 +62,11 @@ export async function serverRoutes(app: FastifyInstance, { bedrock }: { bedrock:
   app.get('/api/console', async (req) => {
     requirePermission(req, 'console');
     return bedrock.logLines();
+  });
+
+  app.get('/api/console/quick', async (req): Promise<QuickActionsDto> => {
+    requirePermission(req, 'console');
+    return { rules: await bedrock.gameRules(), cheats: bedrock.properties().get('allow-cheats') === 'true' };
   });
 
   app.post('/api/console', async (req, reply) => {

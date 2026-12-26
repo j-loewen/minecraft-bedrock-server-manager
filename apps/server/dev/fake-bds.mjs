@@ -34,6 +34,7 @@ if (!fs.existsSync(`${world}/db/CURRENT`)) fs.writeFileSync(`${world}/db/CURRENT
 /** Queries until a save is ready. */
 let saving = 0;
 
+const rules = { commandblockoutput: true, dodaylightcycle: true, domobspawning: true, keepinventory: false, mobgriefing: true, pvp: true, showcoordinates: false, spawnradius: 10, somethingnew: true, playerwaypoints: 'everyone' };
 const online = new Map();
 let hang = false;
 setTimeout(() => log('Server started.'), Number(process.env.FAKE_START_MS ?? 20));
@@ -59,9 +60,21 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     process.stdout.write(`There are ${online.size}/${props['max-players']} players online:\n${[...online.values()].join(', ')}\n`);
   } else if (cmd === 'crash') process.exit(139);
   else if (cmd === 'hang') hang = true;
-  else if (cmd === 'changesetting') process.stdout.write(`${args[0]} has been changed\n`);
+  else if (cmd === 'changesetting') {
+    props[args[0]] = args[1];
+    process.stdout.write(`${args[0]} has been changed\n`);
+  }
   else if (cmd === 'allowlist' || cmd === 'permission') process.stdout.write(`${cmd} ${args.join(' ')} done\n`);
-  else if (cmd === 'save') {
+  else if (cmd === 'gamerule') {
+    if (args.length === 0) process.stdout.write(`${Object.entries(rules).map(([k, v]) => `${k} = ${v}`).join(', ')}\n`);
+    else {
+      rules[args[0].toLowerCase()] = args[1];
+      process.stdout.write(`Game rule ${args[0]} has been updated to ${args[1]}\n`);
+    }
+  } else if (cmd === 'time' || cmd === 'weather') {
+    if (props['allow-cheats'] !== 'true') process.stdout.write("Cheats aren't enabled in this world.\n");
+    else process.stdout.write(cmd === 'time' ? 'Set the time to 1000\n' : `Changing to ${args[0]} weather\n`);
+  } else if (cmd === 'save') {
     if (args[0] === 'hold') {
       saving = 2;
       process.stdout.write('Saving...\n');

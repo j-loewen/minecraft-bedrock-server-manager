@@ -94,6 +94,23 @@ describe('running', () => {
     expect((await waitForState(app, 'stopped')).players).toEqual([]);
   });
 
+  it('tells its game rules, without filling the log', async () => {
+    const { admin } = await running();
+    await admin.post('/api/console', { command: 'gamerule PvP false' });
+    const [a, b] = await Promise.all([admin.get('/api/console/quick'), admin.get('/api/console/quick')]);
+    expect(a.json()).toMatchObject({ cheats: false, rules: { pvp: 'false', spawnradius: '10', playerwaypoints: 'everyone' } });
+    expect(b.json()).toEqual(a.json());
+    expect(app.bedrock.logLines().some((l) => l.text.includes('spawnradius'))).toBe(false);
+    // Cheats can be switched on while it runs.
+    await admin.patch('/api/settings', { changes: { 'allow-cheats': 'true' } });
+    await admin.post('/api/console', { command: 'time set day' });
+    await waitFor(() => app.bedrock.logLines().some((l) => l.text.startsWith('Set the time')));
+    expect((await admin.get('/api/console/quick')).json().cheats).toBe(true);
+    await admin.post('/api/server/stop');
+    await waitForState(app, 'stopped');
+    expect((await admin.get('/api/console/quick')).json().error).toBe('not_running');
+  });
+
   it('is ended when it does not stop by itself', async () => {
     const { admin } = await running({ STOP_TIMEOUT_MS: '200' });
     await admin.post('/api/console', { command: 'hang' });
@@ -199,6 +216,7 @@ describe('permissions', () => {
     ['POST', '/api/updates/check', undefined, ['updates']],
     ['POST', '/api/updates/install', { version: 'x' }, ['updates']],
     ['PUT', '/api/updates/settings', { auto: false, hour: 4 }, ['updates']],
+    ['GET', '/api/console/quick', undefined, ['console']],
     ['GET', '/api/server/schedule', undefined, ['power']],
     ['PUT', '/api/server/schedule', {}, ['power']],
     ['POST', '/api/console', { command: 'stop' }, ['console', 'power']],
