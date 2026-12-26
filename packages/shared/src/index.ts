@@ -6,6 +6,7 @@ export * from './server';
 export * from './settings';
 export * from './players';
 export * from './worlds';
+export * from './world-options';
 export * from './addons';
 export * from './updates';
 export * from './activity';

@@ -44,7 +44,7 @@ describe('add-ons', () => {
     JSON.stringify({ format_version: 2, header: { name: `§l${type} pack`, description: 'pack.about', uuid, version }, modules: [{ type, uuid, version }], ...more });
   const addon = async (version: unknown = [1, 0, 0]) =>
     zip({
-      'My BP/manifest.json': `\uFEFF// made by hand\n${manifest(BP, 'data', version, { dependencies: [{ uuid: RP, version }, { module_name: '@minecraft/server', version: '2.0.0' }] })}`,
+      'My BP/manifest.json': `\uFEFF// made by hand\n${manifest(BP, 'data', version, { dependencies: [{ uuid: RP, version }, { module_name: '@minecraft/server', version: '2.0.0-beta' }] })}`,
       'My BP/pack_icon.png': 'png',
       'My BP/texts/en_US.lang': 'pack.about=Adds things\t#\n',
       'res.mcpack': await zip({ 'manifest.json': manifest(RP, 'resources', version) }),
@@ -58,10 +58,10 @@ describe('add-ons', () => {
     expect((await admin.upload(on, await addon())).json()).toEqual({ names: ['data pack', 'resources pack'] });
     const { packs, worlds } = await get();
     expect(packs).toMatchObject([
-      { id: BP, type: 'behavior', name: 'data pack', description: 'Adds things', version: '1.0.0', needs: [RP], modules: ['@minecraft/server'], hasIcon: true, world: null },
+      { id: BP, type: 'behavior', name: 'data pack', description: 'Adds things', version: '1.0.0', needs: [RP], modules: ['@minecraft/server'], beta: true, hasIcon: true, world: null },
       { id: RP, type: 'resource', hasIcon: false },
     ]);
-    expect(worlds).toEqual([{ world: WORLD, active: true, behavior: [BP], resource: [RP] }]);
+    expect(worlds).toEqual([{ world: WORLD, active: true, behavior: [BP], resource: [RP], betaApis: false }]);
     expect(entries('behavior')).toEqual([{ pack_id: BP, version: [1, 0, 0] }]);
     expect(app.bedrock.status()).toMatchObject({ state: 'running', restartNeeded: true });
     expect((await admin.get(`/api/addons/packs/${BP}/icon`)).headers['content-type']).toBe('image/png');

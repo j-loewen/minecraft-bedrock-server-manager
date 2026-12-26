@@ -17,7 +17,7 @@ npm run db:generate -w @bedrock/server -- --name <what-changed>
 
 ```
 apps/server/src/bedrock/   service.ts (state machine, child process, log), installer.ts (download, update),
-                           properties.ts (server.properties), worlds.ts (worlds, backups), addons.ts (packs), updates.ts, log-parser.ts, network-check.ts
+                           properties.ts (server.properties), worlds.ts (worlds, backups), level-dat.ts (world options), addons.ts (packs), updates.ts, log-parser.ts, network-check.ts
 apps/server/src/           app.ts (wiring), config.ts (all env vars), routes/, services/, db/, live/ (SSE), lib/
 apps/server/dev/           fake-bds.mjs (stands in for BDS), fake-archive.mjs, dev.mjs, server.properties (as shipped)
 apps/web/src/              pages/, components/, data.ts (queries), live.ts, locales/en.json (all UI text)
@@ -37,6 +37,7 @@ packages/shared/           zod schemas and types used by both sides (TS source, 
 - **Packs**: worlds name the exact version of a pack (`world_*_packs.json`), so replacing a pack updates those entries. Mojang's own packs (listed in `.installed.json`) are never shown or changed. Manifests are read with `parseLooseJson`. After changes to files the running server has read, call `bedrock.needsRestart()`.
 - **`applyRelease` returns an undo**: everything it replaces must go through `putAway`.
 - **Everything users change is recorded**: call `logActivity(req, action, params)` after it worked; services use `activity.record`. Each action in `ACTIVITY_ACTIONS` needs a text in `activity.actions`. Never rename one, and never put secrets in params.
+- **`level.dat`**: `lib/nbt.ts` keeps everything it does not interpret as raw bytes; reading and writing must give the same bytes. Read it again after the server stopped, which writes it. Names of experiments come from the server program (`EXPERIMENTS`): only add ones found there, unknown names are ignored without an error.
 - **Uploads are streams** (`application/octet-stream`): check access before reading the body.
 - **BDS is only downloaded from minecraft.net**, also when the fallback list names the address.
 - **Updates keep users' files** (`KEEP`, `MIXED`, `FOREIGN` in installer.ts).

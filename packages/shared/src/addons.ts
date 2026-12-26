@@ -19,6 +19,8 @@ export interface PackDto {
   needs: string[];
   /** Script modules it uses, e.g. "@minecraft/server". */
   modules: string[];
+  /** Uses a beta version of one, which needs the experiment "Beta APIs" in the world. */
+  beta: boolean;
 }
 
 export interface WorldPacksDto {
@@ -27,6 +29,8 @@ export interface WorldPacksDto {
   /** Ids of the packs in use; the first one wins where packs change the same thing. */
   behavior: string[];
   resource: string[];
+  /** The experiment "Beta APIs" is on; null: unknown. */
+  betaApis: boolean | null;
 }
 
 export interface AddonsDto {

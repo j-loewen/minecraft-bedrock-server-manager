@@ -14,6 +14,23 @@ const log = (text, level = 'INFO') => process.stdout.write(`[${stamp()} ${level}
 const props = Object.fromEntries(
   fs.readFileSync('server.properties', 'utf8').split(/\r?\n/).filter((l) => /^[a-z]/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]),
 );
+/** A small level.dat; the seed is in it as text, which the tests look for. */
+function levelDat(note) {
+  const tag = (type, name, payload) => Buffer.concat([Buffer.from([type]), str(name), payload]);
+  const str = (text) => Buffer.concat([Buffer.from(Uint16Array.of(Buffer.byteLength(text)).buffer), Buffer.from(text)]);
+  const int = (n) => Buffer.from(Int32Array.of(n).buffer);
+  const byte = (n) => Buffer.from([n]);
+  const body = Buffer.concat([
+    byte(10), str(''),
+    tag(8, 'Note', str(note)), tag(3, 'SpawnX', int(0)), tag(3, 'SpawnY', int(32767)), tag(3, 'SpawnZ', int(0)), tag(1, 'IsHardcore', byte(0)),
+    tag(4, 'RandomSeed', Buffer.from(BigInt64Array.of(-4470602924717596816n).buffer)), tag(5, 'rainLevel', Buffer.from(Float32Array.of(0.5).buffer)),
+    tag(9, 'lastOpenedWithVersion', Buffer.concat([byte(3), int(5), int(1), int(26), int(71), int(1), int(0)])),
+    tag(10, 'experiments', Buffer.concat([tag(1, 'experiments_ever_used', byte(0)), tag(1, 'saved_with_toggled_experiments', byte(0)), byte(0)])),
+    tag(1, 'pvp', byte(1)), tag(1, 'keepinventory', byte(0)), tag(3, 'spawnradius', int(10)),
+    byte(0),
+  ]);
+  return Buffer.concat([int(10), int(body.length), body]);
+}
 process.stdout.write('NO LOG FILE! - setting up server logging...\n');
 log('Starting Server');
 log('Version: 1.26.71.1');
@@ -29,7 +46,7 @@ if (fs.existsSync(`${world}/db/broken`)) {
 }
 fs.mkdirSync(`${world}/db`, { recursive: true });
 fs.writeFileSync(`${world}/levelname.txt`, props['level-name']);
-if (!fs.existsSync(`${world}/level.dat`)) fs.writeFileSync(`${world}/level.dat`, `seed ${props['level-seed']}`);
+if (!fs.existsSync(`${world}/level.dat`)) fs.writeFileSync(`${world}/level.dat`, levelDat(`seed ${props['level-seed']}`));
 if (!fs.existsSync(`${world}/db/CURRENT`)) fs.writeFileSync(`${world}/db/CURRENT`, 'MANIFEST-000001\n');
 /** Queries until a save is ready. */
 let saving = 0;

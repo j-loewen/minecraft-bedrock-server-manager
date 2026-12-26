@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { Navigate } from '@tanstack/react-router';
-import { ActionIcon, Alert, Avatar, Badge, Button, Card, Checkbox, FileButton, Group, Loader, Progress, Select, SimpleGrid, Stack, Switch, Text, Textarea, Title, Tooltip } from '@mantine/core';
+import { Link, Navigate } from '@tanstack/react-router';
+import { ActionIcon, Alert, Anchor, Avatar, Badge, Button, Card, Checkbox, FileButton, Group, Loader, Progress, Select, SimpleGrid, Stack, Switch, Text, Textarea, Title, Tooltip } from '@mantine/core';
 import { IconArrowDown, IconArrowUp, IconPuzzle, IconTrash, IconUpload } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { PACK_TYPES, SCRIPT_MODULES, type AddonsDto, type PackDto, type PackType, type WorldPacksDto } from '@bedrock/shared';
@@ -60,7 +60,7 @@ export function AddonsPage() {
         />
       )}
       {world && PACK_TYPES.map((type) => <Packs key={type} type={type} data={data} world={world} />)}
-      <Text size="sm" c="dimmed">{t('addons.experiments')}</Text>
+      <Text size="sm" c="dimmed">{t('addons.experiments')} <Anchor component={Link} to="/worlds" size="sm">{t('addons.toWorlds')}</Anchor></Text>
       <Scripts data={data} />
     </Stack>
   );
@@ -135,6 +135,7 @@ function PackRow({ id, pack, data, world, on, busy, onToggle, children }: PackRo
           </Group>
           <Text size="xs" c="dimmed" lineClamp={2}>{pack ? pack.description : t('addons.missingHint')}</Text>
           {needs.length > 0 && <Text size="xs" c="orange">{t('addons.needs', { names: needs.join(', ') })}</Text>}
+          {on && pack?.beta && world.betaApis === false && <Text size="xs" c="orange">{t('addons.needsBeta')}</Text>}
           {modules.length > 0 && <Text size="xs" c="orange">{t('addons.needsModules', { names: modules.join(', ') })}</Text>}
         </div>
       </Group>

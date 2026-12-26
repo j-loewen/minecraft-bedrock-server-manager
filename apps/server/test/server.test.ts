@@ -197,6 +197,8 @@ describe('permissions', () => {
     ['POST', '/api/worlds', {}, ['worlds']],
     ['POST', '/api/worlds/upload', {}, ['worlds']],
     ['GET', '/api/worlds/x/download', undefined, ['worlds']],
+    ['GET', '/api/worlds/x/options', undefined, ['worlds']],
+    ['PATCH', '/api/worlds/x/options', {}, ['worlds']],
     ['POST', '/api/worlds/x/activate', undefined, ['worlds']],
     ['POST', '/api/worlds/x/rename', { name: 'y' }, ['worlds']],
     ['POST', '/api/worlds/x/duplicate', { name: 'y' }, ['worlds']],

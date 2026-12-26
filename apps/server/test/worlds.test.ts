@@ -52,7 +52,7 @@ describe('worlds', () => {
     expect((await list()).worlds).toMatchObject([{ name: ACTIVE, active: true }]);
     expect((await admin.post('/api/worlds', { name: 'Second.World', seed: '42' })).statusCode).toBe(201);
     expect(app.bedrock.status()).toMatchObject({ state: 'running', worldName: 'Second.World', restartNeeded: false });
-    expect(read('Second.World')).toBe('seed 42');
+    expect(read('Second.World')).toContain('seed 42');
     expect((await admin.post('/api/worlds', { name: 'second.world' })).json().error).toBe('world_exists');
     for (const name of ['../x', 'a/b', '..', '.hidden', 'a\nb', '']) expect((await admin.post('/api/worlds', { name })).statusCode, name).toBe(400);
 
@@ -64,7 +64,7 @@ describe('worlds', () => {
     expect((await list()).backups).toMatchObject([{ world: 'Renamed', kind: 'manual' }]);
 
     expect((await admin.post(`${world('Renamed')}/duplicate`, { name: 'Copy' })).statusCode).toBe(204);
-    expect(read('Copy')).toBe('seed 42');
+    expect(read('Copy')).toContain('seed 42');
     expect(read('Copy', 'levelname.txt')).toBe('Copy');
 
     expect((await admin.post(`${world(ACTIVE)}/activate`)).statusCode).toBe(204);
@@ -75,7 +75,7 @@ describe('worlds', () => {
     expect(backups[0]).toMatchObject({ world: 'Copy', kind: 'before-delete' });
     // It comes back from its backup.
     expect((await admin.post(`/api/backups/${encodeURIComponent(backups[0]!.id)}/restore`)).statusCode).toBe(204);
-    expect(read('Copy')).toBe('seed 42');
+    expect(read('Copy')).toContain('seed 42');
     expect((await admin.delete(world('../server'))).json().error).toBe('world_not_found');
   });
 

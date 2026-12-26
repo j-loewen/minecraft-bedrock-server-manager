@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { backupSettingsSchema, createWorldSchema, nameWorldSchema, uploadWorldSchema } from '@bedrock/shared';
+import { backupSettingsSchema, createWorldSchema, nameWorldSchema, uploadWorldSchema, worldOptionsSchema } from '@bedrock/shared';
 import type { WorldService } from '../bedrock/worlds';
 import type { AppConfig } from '../config';
 import { parse } from '../lib/errors';
@@ -53,6 +53,19 @@ export async function worldRoutes(app: FastifyInstance, { config, worlds }: { co
     if (reply.raw.destroyed) return done();
     reply.raw.once('close', done);
     return sendFile(reply, file, `${req.params.name}.mcworld`);
+  });
+
+  app.get<World>('/api/worlds/:name/options', async (req) => {
+    requirePermission(req, 'worlds');
+    return worlds.options(req.params.name);
+  });
+
+  app.patch<World>('/api/worlds/:name/options', async (req) => {
+    requirePermission(req, 'worlds');
+    const { name } = req.params;
+    const changes = await worlds.setOptions(name, parse(worldOptionsSchema, req.body));
+    if (changes.length) logActivity(req, 'world_options', { name, changes: changes.join(', ').slice(0, 1000) });
+    return worlds.options(name);
   });
 
   app.post<World>('/api/worlds/:name/activate', async (req, reply) => {

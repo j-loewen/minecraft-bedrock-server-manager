@@ -432,7 +432,8 @@
       "before-replace": "Before replacing",
       "before-restore": "Before restoring",
       "before-delete": "Before deleting",
-      "before-update": "Before an update"
+      "before-update": "Before an update",
+      "before-change": "Before changing options"
     },
     "restore": "Restore",
     "restoreLabel": "Restore the backup of {{name}} from {{date}}",
@@ -476,14 +477,16 @@
     "missingHint": "The world lists this pack, but it is not on the server. Upload it, or switch it off.",
     "needs": "Needs another pack that is not switched on: {{names}}",
     "needsModules": "Needs script modules that are not allowed below: {{names}}",
-    "experiments": "Some add-ons need experiments such as Beta APIs in the world. These can't be switched on here yet: do it in Minecraft before you upload the world.",
+    "experiments": "Some add-ons need experiments such as Beta APIs. Switch them on in the options of the world:",
     "scripts": "Scripts",
     "scriptsHint": "What scripts in behavior packs may use, for all worlds.",
     "modules": "Allowed modules",
     "netHint": "@minecraft/server-net lets scripts connect to the internet and your network. Only allow it for add-ons you trust.",
     "variables": "Variables",
     "variablesHint": "A JSON object with values that scripts can read (config/default/variables.json).",
-    "saved": "Saved"
+    "saved": "Saved",
+    "toWorlds": "Worlds",
+    "needsBeta": "Needs the experiment \"Beta APIs\", which is off in this world."
   },
   "updates": {
     "available": "Minecraft server {{version}} is available",
@@ -576,7 +579,8 @@
       "user_password": "Reset the password of {{name}}",
       "user_deleted": "Deleted the user {{name}}",
       "registration_opened": "Allowed anyone to create an account",
-      "registration_closed": "Closed registration"
+      "registration_closed": "Closed registration",
+      "world_options": "Changed options of the world {{name}}: {{changes}}"
     }
   },
   "quick": {
@@ -643,5 +647,42 @@
       "locatorbar": "Locator bar",
       "playerwaypoints": "Player waypoints"
     }
+  },
+  "options": {
+    "menu": "World options…",
+    "title": "Options of {{name}}",
+    "seed": "Seed",
+    "version": "Last used with Minecraft {{version}}",
+    "experiments": "Experiments",
+    "experimentsHint": "Unfinished features. A world with experiments gives no achievements, also after they are switched off again, and may have trouble with later versions.",
+    "names": {
+      "gametest": "Beta APIs",
+      "upcoming_creator_features": "Upcoming creator features",
+      "experimental_creator_cameras": "Creator cameras",
+      "custom_projectiles": "Custom projectiles",
+      "voxel_shapes": "Voxel shapes",
+      "offhand_parity": "Off-hand parity",
+      "villager_trades_rebalance": "Villager trade rebalancing",
+      "nether_spawning_balance": "Nether spawning rebalancing"
+    },
+    "hints": {
+      "gametest": "Add-ons can use beta versions of script modules",
+      "upcoming_creator_features": "For add-ons made for coming versions",
+      "experimental_creator_cameras": "The latest features for custom cameras",
+      "custom_projectiles": "Improvements for custom projectiles",
+      "voxel_shapes": "Detailed shapes for some blocks",
+      "offhand_parity": "Use items in the off-hand",
+      "villager_trades_rebalance": "Changed villager trades",
+      "nether_spawning_balance": "Nether mobs appear more like in the Java edition"
+    },
+    "spawn": "Spawn point",
+    "spawnHint": "Where new players start. Leave the height (Y) empty to let Minecraft find the ground.",
+    "hardcore": "Hardcore",
+    "hardcoreHint": "Players who die can't come back.",
+    "rules": "Game rules",
+    "rulesInUse": "The server uses this world: change its game rules with the quick actions in the console.",
+    "backup": "A backup is made first.",
+    "saved": "Options of {{name}} saved",
+    "confirm": "Save the options of {{name}}? A backup is made first."
   }
 }

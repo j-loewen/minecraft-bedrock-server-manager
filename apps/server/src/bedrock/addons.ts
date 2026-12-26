@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
-import { PACK_TYPES, type AddonsDto, type PackDto, type PackType, type ScriptConfigInput, type WorldPacksInput } from '@bedrock/shared';
+import { BETA_APIS, PACK_TYPES, type AddonsDto, type PackDto, type PackType, type ScriptConfigInput, type WorldPacksInput } from '@bedrock/shared';
 import type { AppConfig } from '../config';
 import { badRequest, conflict, HttpError, notFound } from '../lib/errors';
 import { readText, writeFileAtomic } from '../lib/files';
@@ -10,6 +10,7 @@ import { parseLooseJson } from '../lib/json';
 import { extractZip } from '../lib/zip';
 import type { LiveHub } from '../live/hub';
 import { readList, writeList } from './access-files';
+import { experimentOn, readLevel } from './level-dat';
 import { installedVersion, shippedPacks } from './installer';
 import type { BedrockService } from './service';
 import type { WorldService } from './worlds';
@@ -78,6 +79,7 @@ function readPack(dir: string): Pack | 'unsupported' | null {
     rawVersion: version,
     needs: dependencies.map((d) => text(d.uuid).toLowerCase()).filter(Boolean),
     modules: [...new Set(dependencies.map((d) => text(d.module_name)).filter(Boolean))],
+    beta: dependencies.some((d) => /-(beta|internal)/.test(text(d.version)) || text(d.version) === 'beta'),
     dir,
   };
 }
@@ -154,10 +156,18 @@ export class AddonService {
     ];
     return {
       packs: packs.sort((a, b) => a.name.localeCompare(b.name)),
-      worlds: names.map((world) => ({ world, active: world === this.bedrock.activeWorld(), behavior: ids(world, 'behavior'), resource: ids(world, 'resource') })),
+      worlds: names.map((world) => ({ world, active: world === this.bedrock.activeWorld(), behavior: ids(world, 'behavior'), resource: ids(world, 'resource'), betaApis: this.betaApis(world) })),
       allowedModules: this.allowedModules(),
       variables: readText(this.configFile('variables.json')) ?? '{}',
     };
+  }
+
+  private betaApis(world: string): boolean | null {
+    try {
+      return experimentOn(readLevel(this.worlds.dirOf(world)), BETA_APIS);
+    } catch {
+      return null;
+    }
   }
 
   icon(id: string): string {

@@ -86,7 +86,8 @@ function Actions() {
   );
 }
 
-function Rules({ rules, busy, onChange }: { rules: Record<string, string>; busy: boolean; onChange: (rule: string, value: string) => void }) {
+/** Game rules as switches and numbers. Values are text, as the server's commands have them. */
+export function Rules({ rules, busy, onChange }: { rules: Record<string, string>; busy: boolean; onChange: (rule: string, value: string) => void }) {
   const { t, i18n } = useTranslation();
   const list = Object.entries(rules)
     // Newer servers may have rules this app does not know: shown with the server's name.

@@ -5,16 +5,17 @@ import type { Readable } from 'node:stream';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { FastifyBaseLogger } from 'fastify';
-import { BACKUP_KINDS, DEFAULT_BACKUP_SETTINGS, worldNameSchema, type BackupDto, type BackupKind, type BackupSettings, type WorldsDto } from '@bedrock/shared';
+import { BACKUP_KINDS, DEFAULT_BACKUP_SETTINGS, worldNameSchema, type BackupDto, type BackupKind, type BackupSettings, type WorldOptionsDto, type WorldOptionsInput, type WorldsDto } from '@bedrock/shared';
 import type { AppConfig } from '../config';
 import type { Db } from '../db';
 import { badRequest, conflict, HttpError, notFound } from '../lib/errors';
-import { readText } from '../lib/files';
+import { readText, writeFileAtomic } from '../lib/files';
 import { createZip, extractZip } from '../lib/zip';
 import type { LiveHub } from '../live/hub';
 import { seenPlayers } from '../services/seen-players';
 import type { ActivityLog } from '../services/activity';
 import { getSetting, setSetting } from '../services/settings';
+import { changeLevel, describeLevel, levelFile, readLevel, serializeLevel } from './level-dat';
 import type { BedrockService, SavedFile } from './service';
 
 const EXTENSION = '.mcworld';
@@ -277,6 +278,43 @@ export class WorldService {
   deleteBackup = (id: string) =>
     this.exclusive(async () => {
       await rm(this.backupFile(id).file);
+    });
+
+  // ---- Options in level.dat
+
+  options(world: string): WorldOptionsDto {
+    this.bedrock.assertInstalled();
+    this.assertExists(world);
+    const inUse = this.bedrock.openWorld() === world;
+    const described = describeLevel(readLevel(this.dirOf(world)));
+    return { ...described, inUse, rules: inUse ? null : described.rules };
+  }
+
+  /** Returns what was changed, as text. */
+  setOptions = (world: string, input: WorldOptionsInput) =>
+    this.exclusive(async () => {
+      this.assertExists(world);
+      // Before the server is stopped: is it possible, and is there anything to do?
+      if (!changeLevel(readLevel(this.dirOf(world)), input).length) return [];
+      const file = levelFile(this.dirOf(world));
+      let before: Buffer | undefined;
+      let changes: string[] = [];
+      const work = async () => {
+        await this.makeBackup(world, 'before-change');
+        // Read again: Minecraft writes it when it stops.
+        before = fs.readFileSync(file);
+        const level = readLevel(this.dirOf(world));
+        changes = changeLevel(level, input);
+        writeFileAtomic(file, serializeLevel(level));
+      };
+      const undo = async () => {
+        if (before) writeFileAtomic(file, before);
+      };
+      if (this.bedrock.openWorld() === world) await this.bedrock.whileStopped(work, undo);
+      else await work();
+      // The Add-ons page shows whether an experiment is missing.
+      this.live.publish({ kind: 'changed', area: 'addons' });
+      return changes;
     });
 
   // ---- Changing worlds
