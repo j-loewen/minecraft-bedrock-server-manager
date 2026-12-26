@@ -1,0 +1,50 @@
+name: Release
+
+# Push a version tag to release:  git tag -a v0.1.0 -m "Bedrock Manager 0.1.0" && git push origin v0.1.0
+# Publishes ghcr.io/<owner>/minecraft-bedrock-server:0.1.0, :0.1 and :latest, then creates the GitHub release.
+# Tags with a suffix (v0.1.0-beta.1) become pre-releases and get only their full version tag.
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+
+  image:
+    name: Image
+    needs: checks
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image.yml
+    with:
+      tags: |
+        type=semver,pattern={{version}}
+        type=semver,pattern={{major}}.{{minor}}
+
+  release:
+    name: Create GitHub release
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - name: Create release with generated notes
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release $TAG already exists."
+            exit 0
+          fi
+          version="${TAG#v}"
+          prerelease=()
+          [[ "$version" == *-* ]] && prerelease=(--prerelease)
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Bedrock Manager $version" \
+            --notes "Docker image: \`ghcr.io/${GITHUB_REPOSITORY,,}:$version\` (linux/amd64)" --generate-notes "${prerelease[@]}"

@@ -14,6 +14,26 @@ docker compose up -d --build
 
 Open `http://<host>:8092`, create the first account (it becomes the admin), accept the Minecraft EULA and press **Install and start**.
 
+### Without building it yourself
+
+Each release is published as `ghcr.io/j-loewen/minecraft-bedrock-server`, with `latest` as the newest one; `dev` is the current state of `main`. Put this in a `docker-compose.yml`:
+
+```yaml
+services:
+  minecraft-bedrock-server:
+    image: ghcr.io/j-loewen/minecraft-bedrock-server:latest
+    container_name: minecraft-bedrock-server
+    restart: unless-stopped
+    network_mode: host
+    stop_grace_period: 60s
+    volumes:
+      - ./data:/data
+    environment:
+      TZ: America/Winnipeg
+```
+
+Start it with `docker compose up -d`. To update the web UI: `docker compose pull && docker compose up -d`. [.env.example](.env.example) lists more settings, which also go under `environment`.
+
 ## Showing up on the LAN
 
 The container uses the host's network (`network_mode: host`). Devices find servers with broadcasts, which do not reach containers with their own Docker network. This does not work with Docker Desktop on Windows or macOS.
@@ -58,3 +78,5 @@ Admins see on the Activity page who did what, including commands from the consol
 ## Development
 
 `npm install`, then `npm run dev` and open http://localhost:5173. This uses a fake Minecraft server (`apps/server/dev/fake-bds.mjs`), so it works on any system. `npm test` and `npm run typecheck` must pass.
+
+GitHub checks every push. A push to `main` publishes the `dev` image, a version tag (`git tag -a v0.1.0 -m "Bedrock Manager 0.1.0" && git push origin v0.1.0`) publishes a release.
