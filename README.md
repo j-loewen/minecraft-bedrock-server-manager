@@ -80,3 +80,7 @@ Admins see on the Activity page who did what, including commands from the consol
 `npm install`, then `npm run dev` and open http://localhost:5173. This uses a fake Minecraft server (`apps/server/dev/fake-bds.mjs`), so it works on any system. `npm test` and `npm run typecheck` must pass.
 
 GitHub checks every push. A push to `main` publishes the `dev` image, a version tag (`git tag -a v0.1.0 -m "Bedrock Manager 0.1.0" && git push origin v0.1.0`) publishes a release.
+
+## License
+
+Free software under the [GNU Affero General Public License v3.0](LICENSE.txt) or later. This covers Bedrock Manager only: the Minecraft server is Mojang's, is downloaded from minecraft.net when you install it, and has its own [EULA](https://www.minecraft.net/eula). Not affiliated with Mojang or Microsoft.
