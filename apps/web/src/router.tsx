@@ -1,12 +1,14 @@
 import { createRootRoute, createRoute, createRouter, Outlet } from '@tanstack/react-router';
 import { AppLayout } from './components/AppLayout';
 import { AccountPage } from './pages/AccountPage';
+import { AddonsPage } from './pages/AddonsPage';
 import { AdminUsersPage } from './pages/AdminUsersPage';
 import { LoginPage, RegisterPage } from './pages/AuthPages';
 import { ConsolePage } from './pages/ConsolePage';
 import { DashboardPage } from './pages/DashboardPage';
 import { PlayersPage } from './pages/PlayersPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { UpdatesPage } from './pages/UpdatesPage';
 import { WorldsPage } from './pages/WorldsPage';
 
 const rootRoute = createRootRoute({ component: Outlet });
@@ -20,13 +22,15 @@ const consoleRoute = createRoute({ getParentRoute: () => appRoute, path: '/conso
 const playersRoute = createRoute({ getParentRoute: () => appRoute, path: '/players', component: PlayersPage });
 const settingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings', component: SettingsPage });
 const worldsRoute = createRoute({ getParentRoute: () => appRoute, path: '/worlds', component: WorldsPage });
+const addonsRoute = createRoute({ getParentRoute: () => appRoute, path: '/addons', component: AddonsPage });
+const updatesRoute = createRoute({ getParentRoute: () => appRoute, path: '/updates', component: UpdatesPage });
 const usersRoute = createRoute({ getParentRoute: () => appRoute, path: '/users', component: AdminUsersPage });
 const accountRoute = createRoute({ getParentRoute: () => appRoute, path: '/account', component: AccountPage });
 
 const routeTree = rootRoute.addChildren([
   loginRoute,
   registerRoute,
-  appRoute.addChildren([dashboardRoute, playersRoute, worldsRoute, settingsRoute, consoleRoute, usersRoute, accountRoute]),
+  appRoute.addChildren([dashboardRoute, playersRoute, worldsRoute, addonsRoute, settingsRoute, consoleRoute, updatesRoute, usersRoute, accountRoute]),
 ]);
 
 export const router = createRouter({ routeTree, defaultPreload: 'intent' });

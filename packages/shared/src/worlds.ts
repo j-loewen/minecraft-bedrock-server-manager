@@ -31,7 +31,7 @@ export const uploadWorldSchema = z.object({
  * Why a backup was made: by a user, by the clock, or by the app before it changed the world.
  * These are part of the files' names: never rename one.
  */
-export const BACKUP_KINDS = ['manual', 'automatic', 'before-replace', 'before-restore', 'before-delete'] as const;
+export const BACKUP_KINDS = ['manual', 'automatic', 'before-replace', 'before-restore', 'before-delete', 'before-update'] as const;
 export type BackupKind = (typeof BACKUP_KINDS)[number];
 
 export const backupSettingsSchema = z.object({

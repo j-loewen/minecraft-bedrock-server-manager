@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import type { FastifyBaseLogger } from 'fastify';
-import { LOG_LIMIT, type ConnectionReport, type LogLine, type OnlinePlayer, type ServerState, type ServerStatus, type SetupInput } from '@bedrock/shared';
+import { LOG_LIMIT, type ConnectionReport, type ErrorCode, type LogLine, type OnlinePlayer, type ServerState, type ServerStatus, type SetupInput } from '@bedrock/shared';
 import type { AppConfig } from '../config';
 import type { Db } from '../db';
 import { badRequest, conflict, HttpError } from '../lib/errors';
@@ -64,6 +64,8 @@ export class BedrockService {
   /** Cancels a running installation, or waiting before a start. */
   private work: AbortController | undefined;
   private closing = false;
+  /** Files other than server.properties were changed that a running server only reads when it starts. */
+  private filesChanged = false;
   /** The settings the running server works with. */
   private applied: Map<string, string> | undefined;
 
@@ -125,6 +127,7 @@ export class BedrockService {
   private restartNeeded(now: Map<string, string>): boolean {
     const { applied } = this;
     if (!applied || !this.child) return false;
+    if (this.filesChanged) return true;
     const changed = [...new Set([...applied.keys(), ...now.keys()])].filter((key) => applied.get(key) !== now.get(key));
     if (!changed.length) return false;
     const defaults = new Map(describeProperties(this.shippedProperties()).map((s) => [s.key, s.default]));
@@ -303,7 +306,7 @@ export class BedrockService {
    * Runs `work` with the server stopped, then starts it again if it was on. If it can't start with
    * the change, `undo` runs and it starts as before.
    */
-  async whileStopped(work: () => Promise<void>, undo: () => Promise<void>) {
+  async whileStopped(work: () => Promise<void>, undo: () => Promise<void>, failure: ErrorCode = 'world_start_failed') {
     const wasOn = this.state === 'running' || this.state === 'starting' || (this.state === 'crashed' && this.restartAt !== null);
     await this.halt();
     try {
@@ -320,7 +323,7 @@ export class BedrockService {
     await this.halt();
     await undo();
     if (!this.closing) this.launch();
-    throw conflict('The server does not start with this world', 'world_start_failed', { params: { reason } });
+    throw conflict('The server did not start with this change', failure, { params: { reason } });
   }
 
   /**
@@ -413,6 +416,13 @@ export class BedrockService {
     this.child?.stdin?.write(`${command}\n`);
   }
 
+  /** Add-ons or their settings were changed: a running server has to be restarted to use them. */
+  needsRestart() {
+    if (!this.child) return;
+    this.filesChanged = true;
+    this.publish();
+  }
+
   /** Makes a running server read a file again that the app changed. */
   reload(what: 'allowlist' | 'permission') {
     if (this.state === 'running') this.send(`${what} reload`);
@@ -454,6 +464,7 @@ export class BedrockService {
 
   private spawn() {
     this.applied = this.properties();
+    this.filesChanged = false;
     const [program, ...args] = this.config.bdsCommand as [string, ...string[]];
     const child = spawn(program, args, {
       cwd: this.config.serverDir,

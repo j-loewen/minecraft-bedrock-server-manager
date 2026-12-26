@@ -50,7 +50,10 @@ async function getJson(url: string, signal: AbortSignal): Promise<unknown> {
   return res.json();
 }
 
-const compareVersions = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
+/** A certain version, from the place where Mojang keeps them all. */
+export const releaseOf = (version: string): Release => mojangRelease(`https://www.minecraft.net/bedrockdedicatedserver/bin-linux/bedrock-server-${version}.zip`);
+
+export const compareVersions = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
 
 export async function latestRelease(config: AppConfig, signal: AbortSignal): Promise<Release> {
   const own = config.bdsDownloadUrl;
@@ -116,13 +119,30 @@ async function download(release: Release, file: string, signal: AbortSignal, onP
   }
 }
 
-/** Puts the unpacked archive in place. The server must be stopped. Worlds and users' files stay. */
-function apply(staging: string, serverDir: string, version: string) {
+/** Folders of Mojang's packs, as "behavior_packs/vanilla". */
+export const shippedPacks = (serverDir: string) => readMarker(serverDir)?.packs ?? [];
+
+/**
+ * Puts the unpacked archive in place. The server must be stopped. Worlds and users' files stay.
+ * Everything that is replaced moves to `oldDir`, so that the returned function can put it back.
+ */
+export function applyRelease(staging: string, serverDir: string, version: string, oldDir: string): () => void {
   const before = readMarker(serverDir);
-  // From here until the new marker is written, the installation counts as missing and is done again.
-  fs.rmSync(path.join(serverDir, MARKER), { force: true });
+  const changed: string[] = [];
+  const putAway = (rel: string) => {
+    changed.push(rel);
+    if (!fs.existsSync(path.join(serverDir, rel))) return;
+    fs.mkdirSync(path.dirname(path.join(oldDir, rel)), { recursive: true });
+    fs.renameSync(path.join(serverDir, rel), path.join(oldDir, rel));
+  };
+  const undo = () => {
+    for (const rel of changed.reverse()) {
+      fs.rmSync(path.join(serverDir, rel), { recursive: true, force: true, maxRetries: 5 });
+      if (fs.existsSync(path.join(oldDir, rel))) fs.renameSync(path.join(oldDir, rel), path.join(serverDir, rel));
+    }
+  };
   const replace = (rel: string) => {
-    fs.rmSync(path.join(serverDir, rel), { recursive: true, force: true });
+    putAway(rel);
     fs.mkdirSync(path.dirname(path.join(serverDir, rel)), { recursive: true });
     fs.renameSync(path.join(staging, rel), path.join(serverDir, rel));
   };
@@ -132,55 +152,72 @@ function apply(staging: string, serverDir: string, version: string) {
     } else if (!fs.existsSync(path.join(serverDir, rel))) replace(rel);
   };
 
-  const packs: string[] = [];
-  const shipped = readText(path.join(staging, 'server.properties'));
-  if (shipped !== null) writeFileAtomic(path.join(serverDir, DEFAULT_PROPERTIES), shipped);
-  for (const name of fs.readdirSync(staging)) {
-    if (FOREIGN.has(name)) continue;
-    if (KEEP.has(name) || name === 'config') addMissing(name);
-    else if (MIXED.has(name)) {
-      fs.mkdirSync(path.join(serverDir, name), { recursive: true });
-      for (const pack of fs.readdirSync(path.join(staging, name))) {
-        replace(path.join(name, pack));
-        packs.push(`${name}/${pack}`);
-      }
-    } else replace(name);
+  try {
+    // From here until the new marker is written, the installation counts as missing and is done again.
+    putAway(MARKER);
+    const packs: string[] = [];
+    const shipped = readText(path.join(staging, 'server.properties'));
+    if (shipped !== null) {
+      putAway(DEFAULT_PROPERTIES);
+      writeFileAtomic(path.join(serverDir, DEFAULT_PROPERTIES), shipped);
+    }
+    for (const name of fs.readdirSync(staging)) {
+      if (FOREIGN.has(name)) continue;
+      if (KEEP.has(name) || name === 'config') addMissing(name);
+      else if (MIXED.has(name)) {
+        fs.mkdirSync(path.join(serverDir, name), { recursive: true });
+        for (const pack of fs.readdirSync(path.join(staging, name))) {
+          replace(path.join(name, pack));
+          packs.push(`${name}/${pack}`);
+        }
+      } else replace(name);
+    }
+    // Packs of the old version that the new one no longer has.
+    for (const pack of before?.packs ?? []) if (!packs.includes(pack)) putAway(pack);
+    const program = path.join(serverDir, 'bedrock_server');
+    if (fs.existsSync(program)) fs.chmodSync(program, 0o755);
+    writeFileAtomic(path.join(serverDir, MARKER), JSON.stringify({ version, packs } satisfies Marker, null, 2));
+  } catch (err) {
+    undo();
+    throw err;
   }
-  // Packs of the old version that the new one no longer has.
-  for (const pack of before?.packs ?? []) if (!packs.includes(pack)) fs.rmSync(path.join(serverDir, pack), { recursive: true, force: true });
-  const program = path.join(serverDir, 'bedrock_server');
-  if (fs.existsSync(program)) fs.chmodSync(program, 0o755);
-  writeFileAtomic(path.join(serverDir, MARKER), JSON.stringify({ version, packs } satisfies Marker, null, 2));
+  return undo;
 }
 
-/** Downloads a release and installs or updates the server with it. The server must be stopped. */
+/** Downloads a release and unpacks it below `work`; returns the folder for `applyRelease`. */
+export async function prepareRelease(release: Release, work: string, signal: AbortSignal, onProgress: (share: number | null) => void): Promise<string> {
+  const staging = path.join(work, 'files');
+  fs.mkdirSync(staging, { recursive: true });
+  const archive = path.join(work, 'server.zip');
+  try {
+    await download(release, archive, signal, onProgress);
+  } catch (err) {
+    signal.throwIfAborted();
+    const reason = err instanceof Error ? err.message : String(err);
+    throw new HttpError(502, 'download_failed', `Downloading Minecraft server ${release.version} failed: ${reason}`, { params: { version: release.version, reason } });
+  }
+  onProgress(null);
+  try {
+    await extractZip(archive, staging, { maxBytes: 4 * 1024 ** 3, maxEntries: 200_000, signal });
+    if (!fs.existsSync(path.join(staging, 'bedrock_server'))) throw new Error('bedrock_server is missing');
+  } catch (err) {
+    signal.throwIfAborted();
+    const reason = err instanceof Error ? err.message : String(err);
+    throw new HttpError(502, 'archive_invalid', `The downloaded server archive cannot be used: ${reason}`, { params: { reason } });
+  }
+  fs.rmSync(archive);
+  return staging;
+}
+
+/** The first installation, or the repair of an interrupted one. The server must be stopped. */
 export async function install(config: AppConfig, release: Release, signal: AbortSignal, onProgress: (share: number | null) => void) {
   // Next to the server's folder, so that moving into place is a rename on the same file system.
   const work = path.join(config.dataDir, '.install');
   fs.rmSync(work, { recursive: true, force: true });
-  const staging = path.join(work, 'files');
-  fs.mkdirSync(staging, { recursive: true });
   fs.mkdirSync(config.serverDir, { recursive: true });
   try {
-    const archive = path.join(work, 'server.zip');
-    try {
-      await download(release, archive, signal, onProgress);
-    } catch (err) {
-      signal.throwIfAborted();
-      const reason = err instanceof Error ? err.message : String(err);
-      throw new HttpError(502, 'download_failed', `Downloading Minecraft server ${release.version} failed: ${reason}`, { params: { version: release.version, reason } });
-    }
-    onProgress(null);
-    try {
-      await extractZip(archive, staging, { maxBytes: 4 * 1024 ** 3, maxEntries: 200_000, signal });
-      if (!fs.existsSync(path.join(staging, 'bedrock_server'))) throw new Error('bedrock_server is missing');
-    } catch (err) {
-      signal.throwIfAborted();
-      const reason = err instanceof Error ? err.message : String(err);
-      throw new HttpError(502, 'archive_invalid', `The downloaded server archive cannot be used: ${reason}`, { params: { reason } });
-    }
-    apply(staging, config.serverDir, release.version);
+    applyRelease(await prepareRelease(release, work, signal, onProgress), config.serverDir, release.version, path.join(work, 'old'));
   } finally {
-    fs.rmSync(work, { recursive: true, force: true });
+    fs.rmSync(work, { recursive: true, force: true, maxRetries: 5 });
   }
 }

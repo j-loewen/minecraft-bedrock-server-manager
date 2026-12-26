@@ -90,10 +90,10 @@ export class WorldService {
 
   // ---- What there is
 
-  private dirOf = (world: string) => path.join(this.worldsDir, world);
+  dirOf = (world: string) => path.join(this.worldsDir, world);
   private publish = () => this.live.publish({ kind: 'changed', area: 'worlds' });
 
-  private names(): string[] {
+  names(): string[] {
     if (!exists(this.worldsDir)) return [];
     return fs.readdirSync(this.worldsDir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name);
   }
@@ -139,7 +139,8 @@ export class WorldService {
 
   // ---- Doing things in turn
 
-  private exclusive<T>(work: () => Promise<T>): Promise<T> {
+  /** Runs work on worlds or the server's files, one after the other. */
+  exclusive<T>(work: () => Promise<T>): Promise<T> {
     const run = async () => {
       this.running++;
       this.publish();
@@ -163,7 +164,7 @@ export class WorldService {
   }
 
   /** A folder for one job, on the same file system as the worlds; gone afterwards. */
-  private async withWorkDir<T>(work: (dir: string) => Promise<T>): Promise<T> {
+  async withWorkDir<T>(work: (dir: string) => Promise<T>): Promise<T> {
     const dir = path.join(this.workDir, randomUUID());
     await fs.promises.mkdir(dir, { recursive: true });
     try {
@@ -200,13 +201,13 @@ export class WorldService {
   // ---- Backups
 
   /** Must run inside `exclusive`. */
-  private async makeBackup(world: string, kind: BackupKind) {
+  async makeBackup(world: string, kind: BackupKind) {
     await fs.promises.mkdir(this.backupsDir, { recursive: true });
     const partial = path.join(this.backupsDir, `${PARTIAL}${randomUUID()}`);
+    let id: string;
     try {
       await this.zip(world, partial);
       // Two within a second: the later one gets the next free second.
-      let id: string;
       let at = Date.now();
       do {
         id = `${world}.${new Date(at).toISOString().replace(/\.\d+Z$/, 'Z').replace(/T(\d\d):(\d\d):(\d\d)/, 'T$1$2$3')}.${kind}${EXTENSION}`;
@@ -222,6 +223,7 @@ export class WorldService {
     }
     this.bedrock.note(`Backup of the world "${world}" made (${kind})`);
     await this.prune();
+    return path.join(this.backupsDir, id);
   }
 
   /** Removes the oldest backups the app made by itself. Those made by users stay. */
@@ -369,6 +371,15 @@ export class WorldService {
     else await swap();
   }
 
+  /** Puts a world's files back from a backup, without another backup. The server must be stopped. */
+  async putBack(world: string, backup: string) {
+    await this.withWorkDir(async (work) => {
+      const source = await this.unpack(backup, work);
+      await rm(this.dirOf(world));
+      await this.place(source, world);
+    });
+  }
+
   private async unpack(archive: string, work: string): Promise<string> {
     const dir = path.join(work, 'files');
     await fs.promises.mkdir(dir);
@@ -383,6 +394,21 @@ export class WorldService {
     return findWorld(dir);
   }
 
+  /** Writes an upload to disk, up to the limit. */
+  async receive(body: Readable, work: string): Promise<string> {
+    const file = path.join(work, 'upload.zip');
+    const { maxUploadBytes } = this.config;
+    let bytes = 0;
+    const limit = new Transform({
+      transform(chunk: Buffer, _enc, done) {
+        bytes += chunk.length;
+        done(bytes > maxUploadBytes ? new HttpError(413, 'too_large', 'The file is too large') : null, chunk);
+      },
+    });
+    await pipeline(body, limit, fs.createWriteStream(file));
+    return file;
+  }
+
   /** Takes in an uploaded .mcworld or .zip file and returns the world's name. */
   upload(body: Readable, { replace, name, file }: { replace?: string; name?: string; file?: string }): Promise<string> {
     this.bedrock.assertInstalled();
@@ -390,16 +416,7 @@ export class WorldService {
     if (replace) this.assertExists(replace);
     else if (name) this.assertFree(name);
     return this.withWorkDir(async (work) => {
-      const archive = path.join(work, 'upload.zip');
-      const { maxUploadBytes } = this.config;
-      let bytes = 0;
-      const limit = new Transform({
-        transform(chunk: Buffer, _enc, done) {
-          bytes += chunk.length;
-          done(bytes > maxUploadBytes ? new HttpError(413, 'too_large', 'The file is too large') : null, chunk);
-        },
-      });
-      await pipeline(body, limit, fs.createWriteStream(archive));
+      const archive = await this.receive(body, work);
       const source = await this.unpack(archive, work);
       await rm(archive);
       return this.exclusive(async () => {

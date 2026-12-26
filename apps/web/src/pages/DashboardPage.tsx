@@ -1,13 +1,14 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { Link } from '@tanstack/react-router';
 import { ActionIcon, Alert, Anchor, Button, Card, Checkbox, Code, Group, Loader, Progress, Radio, SimpleGrid, Stack, Text, TextInput, ThemeIcon, Title, Tooltip } from '@mantine/core';
-import { IconAlertCircle, IconAlertTriangle, IconCheck, IconPlayerPlay, IconPlayerStop, IconQuestionMark, IconRefresh, IconX } from '@tabler/icons-react';
+import { IconAlertCircle, IconAlertTriangle, IconCheck, IconDownload, IconPlayerPlay, IconPlayerStop, IconQuestionMark, IconRefresh, IconX } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import type { ConnectionCheck, ServerStatus } from '@bedrock/shared';
 import { translateError } from '../api';
 import { useCan } from '../auth';
 import { confirmPlayers, RestartNotice } from '../components/RestartNotice';
 import { StateBadge } from '../components/StateBadge';
-import { useConnection, useServer, useServerAction, useSetup } from '../data';
+import { useConnection, useServer, useServerAction, useSetup, useUpdates } from '../data';
 import { clockTime, duration } from '../lib/format';
 
 export function DashboardPage() {
@@ -24,8 +25,21 @@ export function DashboardPage() {
         </Alert>
       )}
       <RestartNotice />
+      <UpdateNotice />
       {server.state === 'not_installed' ? <Setup server={server} /> : server.state === 'installing' ? <Installing server={server} /> : <Overview server={server} />}
     </Stack>
+  );
+}
+
+/** Players' games update themselves, and can't join an older server then. */
+function UpdateNotice() {
+  const { t } = useTranslation();
+  const { data } = useUpdates();
+  if (!data?.available || data.task) return null;
+  return (
+    <Alert color="blue" icon={<IconDownload size={18} />} title={t('updates.available', { version: data.latest })}>
+      <Anchor component={Link} to="/updates" size="sm">{t('updates.open')}</Anchor>
+    </Alert>
   );
 }
 

@@ -1,10 +1,10 @@
 import fs from 'node:fs';
-import type { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { backupSettingsSchema, createWorldSchema, nameWorldSchema, uploadWorldSchema } from '@bedrock/shared';
 import type { WorldService } from '../bedrock/worlds';
 import type { AppConfig } from '../config';
-import { badRequest, HttpError, parse } from '../lib/errors';
+import { parse } from '../lib/errors';
+import { uploadBody } from '../lib/upload';
 import { requirePermission } from '../plugins/auth';
 
 type World = { Params: { name: string } };
@@ -24,9 +24,6 @@ function sendFile(reply: FastifyReply, file: string, name: string) {
  * looks at the page learns about them from the live stream.
  */
 export async function worldRoutes(app: FastifyInstance, { config, worlds }: { config: AppConfig; worlds: WorldService }) {
-  // Uploads are streamed to disk, by the handler and only after it checked who sends them.
-  app.addContentTypeParser('application/octet-stream', (_req, payload, done) => done(null, payload));
-
   app.get('/api/worlds', async (req) => {
     requirePermission(req, 'worlds');
     return worlds.list();
@@ -42,10 +39,7 @@ export async function worldRoutes(app: FastifyInstance, { config, worlds }: { co
   app.post('/api/worlds/upload', async (req, reply) => {
     requirePermission(req, 'worlds');
     const input = parse(uploadWorldSchema, req.query);
-    if (Number(req.headers['content-length']) > config.maxUploadBytes) throw new HttpError(413, 'too_large', 'The file is too large');
-    const body = req.body as Readable | undefined;
-    if (typeof body?.pipe !== 'function') throw badRequest('Send the file as application/octet-stream');
-    return reply.code(201).send({ name: await worlds.upload(body, input) });
+    return reply.code(201).send({ name: await worlds.upload(uploadBody(req, config), input) });
   });
 
   app.get<World>('/api/worlds/:name/download', async (req, reply) => {

@@ -2,7 +2,7 @@
 
 A Minecraft Bedrock Dedicated Server with a web UI, in one Docker container.
 
-> Work in progress. So far: set-up, start/stop, live console, settings, players (allowlist, permission levels, kick), worlds and backups, connection check, users with permissions. To come: add-ons, updates, scheduled restarts.
+> Work in progress. So far: set-up, start/stop, live console, settings, players (allowlist, permission levels, kick), worlds and backups, add-ons, updates, connection check, users with permissions. To come: scheduled restarts, activity log, world options such as experiments.
 
 ## Start
 
@@ -38,6 +38,14 @@ Everything is in `./data`: `server/` is the Minecraft server's folder with its w
 One server runs one world at a time; the Worlds page switches between any number of them. Worlds are uploaded and downloaded as `.mcworld` files; a `.zip` with a world's folder works too. To move a world from another server, zip its folder in `worlds/`.
 
 Backups do not stop the server. By default one is made every day if someone has played, and the last 7 of each world stay. The app also makes a backup before it replaces, restores or deletes a world. All of them are on the same disk as the worlds: copy `data/backups` elsewhere to be safe from a broken disk.
+
+## Add-ons
+
+The Add-ons page takes `.mcaddon`, `.mcpack` and `.zip` files with behavior and resource packs, and switches them on per world. Downloaded worlds and backups contain the list of packs a world uses, but not the packs themselves. Only install add-ons you trust.
+
+## Updates
+
+Minecraft on phones, consoles and PCs updates itself and then can't join an older server. The Updates page installs new versions of the server by hand, or automatically at an hour of your choice when nobody is playing (off by default). The world is backed up first, and the old version is put back if the new one does not start. Older versions can be installed too.
 
 ## Development
 

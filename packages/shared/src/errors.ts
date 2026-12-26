@@ -22,6 +22,8 @@ export const ERROR_CODES = [
   // Worlds and backups
   'world_name_format', 'world_exists', 'world_not_found', 'world_active', 'world_invalid', 'world_java', 'world_start_failed',
   'world_busy', 'backup_not_found', 'backup_failed', 'disk_full',
+  // Add-ons and updates
+  'addon_invalid', 'addon_unsupported', 'pack_not_found', 'pack_start_failed', 'variables_format', 'version_format', 'update_start_failed',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

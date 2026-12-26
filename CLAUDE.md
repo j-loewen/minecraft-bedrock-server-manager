@@ -17,7 +17,7 @@ npm run db:generate -w @bedrock/server -- --name <what-changed>
 
 ```
 apps/server/src/bedrock/   service.ts (state machine, child process, log), installer.ts (download, update),
-                           properties.ts (server.properties), worlds.ts (worlds, backups), log-parser.ts, network-check.ts
+                           properties.ts (server.properties), worlds.ts (worlds, backups), addons.ts (packs), updates.ts, log-parser.ts, network-check.ts
 apps/server/src/           app.ts (wiring), config.ts (all env vars), routes/, services/, db/, live/ (SSE), lib/
 apps/server/dev/           fake-bds.mjs (stands in for BDS), fake-archive.mjs, dev.mjs, server.properties (as shipped)
 apps/web/src/              pages/, components/, data.ts (queries), live.ts, locales/en.json (all UI text)
@@ -34,6 +34,8 @@ packages/shared/           zod schemas and types used by both sides (TS source, 
 - **`stop` goes through `BedrockService`**, or the end of the process counts as a crash.
 - **Changing world files goes through `WorldService.exclusive`** (one job at a time; users can't start or stop the server meanwhile). Files of the open world are only read through `withSavedFiles` and only changed in `whileStopped`, which undoes the change when the server can't start with it.
 - **Backups are files, not rows**: `<world>.<UTC time>.<kind>.mcworld`. Never rename a kind. Write to `.partial-*` first, then rename.
+- **Packs**: worlds name the exact version of a pack (`world_*_packs.json`), so replacing a pack updates those entries. Mojang's own packs (listed in `.installed.json`) are never shown or changed. Manifests are read with `parseLooseJson`. After changes to files the running server has read, call `bedrock.needsRestart()`.
+- **`applyRelease` returns an undo**: everything it replaces must go through `putAway`.
 - **Uploads are streams** (`application/octet-stream`): check access before reading the body.
 - **BDS is only downloaded from minecraft.net**, also when the fallback list names the address.
 - **Updates keep users' files** (`KEEP`, `MIXED`, `FOREIGN` in installer.ts).

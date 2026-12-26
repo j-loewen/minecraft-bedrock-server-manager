@@ -16,7 +16,7 @@ export interface PermissionEntry extends Record<string, unknown> {
 }
 
 /** Reads a list. A damaged file is an error, not an empty list: saving would wipe what is in it. */
-function readList<T>(file: string, valid: (entry: Record<string, unknown>) => boolean): T[] {
+export function readList<T>(file: string, valid: (entry: Record<string, unknown>) => boolean): T[] {
   const text = readText(file)?.trim();
   if (!text) return [];
   try {
@@ -29,7 +29,7 @@ function readList<T>(file: string, valid: (entry: Record<string, unknown>) => bo
   }
 }
 
-const writeList = (file: string, list: unknown[]) => writeFileAtomic(file, `${JSON.stringify(list, null, 2)}\n`);
+export const writeList = (file: string, list: unknown[]) => writeFileAtomic(file, `${JSON.stringify(list, null, 2)}\n`);
 
 const allowlistFile = (serverDir: string) => path.join(serverDir, 'allowlist.json');
 const permissionsFile = (serverDir: string) => path.join(serverDir, 'permissions.json');

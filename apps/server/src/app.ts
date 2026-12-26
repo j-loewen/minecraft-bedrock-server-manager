@@ -7,13 +7,17 @@ import fastifyStatic from '@fastify/static';
 import { sql } from 'drizzle-orm';
 import { APP_ID } from '@bedrock/shared';
 import { purgeExpiredSessions } from './auth/sessions';
+import { AddonService } from './bedrock/addons';
 import { BedrockService } from './bedrock/service';
+import { UpdateService } from './bedrock/updates';
 import { WorldService } from './bedrock/worlds';
 import type { AppConfig } from './config';
 import type { Db } from './db';
 import { HttpError } from './lib/errors';
+import { acceptUploads } from './lib/upload';
 import { LiveHub } from './live/hub';
 import authPlugin from './plugins/auth';
+import { addonRoutes } from './routes/addons';
 import { adminRoutes } from './routes/admin';
 import { authRoutes } from './routes/auth';
 import { liveRoutes } from './routes/live';
@@ -21,6 +25,7 @@ import { meRoutes } from './routes/me';
 import { playerRoutes } from './routes/players';
 import { serverRoutes } from './routes/server';
 import { settingsRoutes } from './routes/settings';
+import { updateRoutes } from './routes/updates';
 import { worldRoutes } from './routes/worlds';
 
 const CSP = [
@@ -41,6 +46,7 @@ declare module 'fastify' {
     live: LiveHub;
     bedrock: BedrockService;
     worlds: WorldService;
+    updates: UpdateService;
   }
 }
 
@@ -81,15 +87,20 @@ export async function buildApp(config: AppConfig, db: Db) {
   app.decorate('bedrock', bedrock);
   const worlds = new WorldService(config, db, live, bedrock, app.log);
   app.decorate('worlds', worlds);
+  const updates = new UpdateService(config, db, live, bedrock, worlds, app.log);
+  app.decorate('updates', updates);
   app.addHook('preClose', async () => live.closeAll());
   app.addHook('onClose', async () => {
     worlds.close();
+    updates.close();
     await bedrock.close();
   });
 
   await app.register(cookie);
   await app.register(rateLimit, { global: false });
   await app.register(authPlugin, { db, config });
+
+  acceptUploads(app);
 
   app.get('/api/health', async () => {
     db.run(sql`select 1`);
@@ -101,6 +112,8 @@ export async function buildApp(config: AppConfig, db: Db) {
   await app.register(serverRoutes, { bedrock });
   await app.register(settingsRoutes, { bedrock });
   await app.register(playerRoutes, { db, config, bedrock });
+  await app.register(addonRoutes, { config, addons: new AddonService(config, live, bedrock, worlds) });
+  await app.register(updateRoutes, { updates });
   await app.register(worldRoutes, { config, worlds });
   await app.register(liveRoutes, { db, config });
 

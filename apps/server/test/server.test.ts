@@ -189,6 +189,16 @@ describe('permissions', () => {
     ['GET', '/api/backups/x/download', undefined, ['worlds']],
     ['POST', '/api/backups/x/restore', undefined, ['worlds']],
     ['DELETE', '/api/backups/x', undefined, ['worlds']],
+    ['GET', '/api/addons', undefined, ['worlds']],
+    ['POST', '/api/addons/upload', {}, ['worlds']],
+    ['PUT', '/api/addons/worlds/x', { behavior: [], resource: [] }, ['worlds']],
+    ['PUT', '/api/addons/scripts', {}, ['worlds']],
+    ['GET', '/api/addons/packs/x/icon', undefined, ['worlds']],
+    ['DELETE', '/api/addons/packs/x', undefined, ['worlds']],
+    ['GET', '/api/updates', undefined, ['updates']],
+    ['POST', '/api/updates/check', undefined, ['updates']],
+    ['POST', '/api/updates/install', { version: 'x' }, ['updates']],
+    ['PUT', '/api/updates/settings', { auto: false, hour: 4 }, ['updates']],
     ['POST', '/api/console', { command: 'stop' }, ['console', 'power']],
   ];
 

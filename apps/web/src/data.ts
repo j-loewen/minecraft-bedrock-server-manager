@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AllowlistAddInput, AllowlistRemoveInput, BackupSettings, ConnectionReport, CreateWorldInput, LogLine, PlayerLevel, PlayersDto, ReplaceSettingsInput, ServerStatus, SettingsDto, SetupInput, UpdateSettingsInput, WorldsDto } from '@bedrock/shared';
+import type { AddonsDto, AllowlistAddInput, AllowlistRemoveInput, BackupSettings, ConnectionReport, CreateWorldInput, LogLine, PlayerLevel, PlayersDto, ReplaceSettingsInput, ServerStatus, SettingsDto, SetupInput, ScriptConfigInput, UpdateSettings, UpdateSettingsInput, UpdatesDto, WorldPacksInput, WorldsDto } from '@bedrock/shared';
 import { api, upload } from './api';
 import { useCan } from './auth';
 import { notifyError } from './lib/notify';
@@ -11,6 +11,8 @@ export const keys = {
   settings: ['settings'] as const,
   players: ['players'] as const,
   worlds: ['worlds'] as const,
+  addons: ['addons'] as const,
+  updates: ['updates'] as const,
   users: ['admin', 'users'] as const,
 };
 
@@ -97,3 +99,32 @@ export const useUploadWorld = () =>
 export const useBackupSettings = () => useWorldWork((input: BackupSettings) => api('/api/backups/settings', 'PUT', input));
 export const useRestoreBackup = () => useWorldWork((id: string) => api(`${backupUrl(id)}/restore`, 'POST'));
 export const useDeleteBackup = () => useWorldWork((id: string) => api(backupUrl(id), 'DELETE'));
+
+export function useAddons() {
+  const can = useCan();
+  return useQuery({ queryKey: keys.addons, queryFn: () => api<AddonsDto>('/api/addons'), enabled: can('worlds') });
+}
+
+export const packUrl = (id: string) => `/api/addons/packs/${encodeURIComponent(id)}`;
+
+export function useUploadAddon() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ file, world, onProgress }: { file: File; world: string; onProgress: (share: number) => void }) =>
+      upload<{ names: string[] }>(`/api/addons/upload?${new URLSearchParams({ world })}`, file, onProgress),
+    onSettled: () => qc.invalidateQueries({ queryKey: keys.addons }),
+    onError: notifyError,
+  });
+}
+export const useWorldPacks = () =>
+  useSaving(keys.addons, ({ world, ...packs }: WorldPacksInput & { world: string }) => api<AddonsDto>(`/api/addons/worlds/${encodeURIComponent(world)}`, 'PUT', packs));
+export const useDeletePack = () => useSaving(keys.addons, (id: string) => api<AddonsDto>(packUrl(id), 'DELETE'));
+export const useScriptConfig = () => useSaving(keys.addons, (input: ScriptConfigInput) => api<AddonsDto>('/api/addons/scripts', 'PUT', input));
+
+export function useUpdates() {
+  const can = useCan();
+  return useQuery({ queryKey: keys.updates, queryFn: () => api<UpdatesDto>('/api/updates'), enabled: can('updates') });
+}
+export const useCheckUpdates = () => useSaving(keys.updates, () => api<UpdatesDto>('/api/updates/check', 'POST'));
+export const useInstallUpdate = () => useSaving(keys.updates, (version: string | undefined) => api<UpdatesDto>('/api/updates/install', 'POST', { version }));
+export const useUpdatePolicy = () => useSaving(keys.updates, (input: UpdateSettings) => api<UpdatesDto>('/api/updates/settings', 'PUT', input));

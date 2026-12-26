@@ -7,17 +7,9 @@ import type { BackupDto, ServerStatus, WorldDto, WorldsDto } from '@bedrock/shar
 import { errorMessage } from '../api';
 import { useCan } from '../auth';
 import { backupUrl, useBackupSettings, useCreateWorld, useDeleteBackup, useDeleteWorld, useRestoreBackup, useServer, useUploadWorld, useWorldAction, useWorlds, worldUrl } from '../data';
-import i18n from '../i18n';
+import { ask, restartNote } from '../components/RestartNotice';
 import { dateTime, fileSize } from '../lib/format';
 import { notifyOk } from '../lib/notify';
-
-/** What a change of the world in use means right now; empty when the server is off. */
-function restartNote(server: ServerStatus | undefined): string {
-  if (!server || server.state === 'stopped') return '';
-  const count = server.players.length;
-  return count ? i18n.t('worlds.restartsPlayers', { count }) : i18n.t('worlds.restarts');
-}
-const ask = (question: string, note = '') => window.confirm([question, note].filter(Boolean).join('\n\n'));
 
 const WORLD_FILES = '.mcworld,.zip';
 
