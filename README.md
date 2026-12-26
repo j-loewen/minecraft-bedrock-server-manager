@@ -2,7 +2,7 @@
 
 A Minecraft Bedrock Dedicated Server with a web UI, in one Docker container.
 
-> Work in progress. So far: set-up, start/stop, live console, settings, players (allowlist, permission levels, kick), connection check, users with permissions. To come: worlds, backups, add-ons, updates.
+> Work in progress. So far: set-up, start/stop, live console, settings, players (allowlist, permission levels, kick), worlds and backups, connection check, users with permissions. To come: add-ons, updates, scheduled restarts.
 
 ## Start
 
@@ -31,7 +31,13 @@ A Phantom proxy is not needed: it was for the old protocol, which Minecraft repl
 
 ## Data
 
-Everything is in `./data`: `server/` is the Minecraft server's folder with its worlds, `app.db` holds the web UI's users and settings.
+Everything is in `./data`: `server/` is the Minecraft server's folder with its worlds, `backups/` has the backups as `.mcworld` files (they also open in Minecraft on a phone or PC), `app.db` holds the web UI's users and settings.
+
+## Worlds and backups
+
+One server runs one world at a time; the Worlds page switches between any number of them. Worlds are uploaded and downloaded as `.mcworld` files; a `.zip` with a world's folder works too. To move a world from another server, zip its folder in `worlds/`.
+
+Backups do not stop the server. By default one is made every day if someone has played, and the last 7 of each world stay. The app also makes a backup before it replaces, restores or deletes a world. All of them are on the same disk as the worlds: copy `data/backups` elsewhere to be safe from a broken disk.
 
 ## Development
 

@@ -17,3 +17,11 @@ export function duration(ms: number): string {
   if (h) return i18n.t('format.hours', { h, m });
   return i18n.t('format.minutes', { m });
 }
+
+/** "12.3 MB" */
+export function fileSize(bytes: number): string {
+  const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'] as const;
+  let i = 0;
+  for (; bytes >= 1000 && i < units.length - 1; i++) bytes /= 1000;
+  return new Intl.NumberFormat(locale(), { style: 'unit', unit: units[i], unitDisplay: 'short', maximumFractionDigits: i > 1 && bytes < 100 ? 1 : 0 }).format(bytes);
+}

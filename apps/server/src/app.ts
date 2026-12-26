@@ -8,6 +8,7 @@ import { sql } from 'drizzle-orm';
 import { APP_ID } from '@bedrock/shared';
 import { purgeExpiredSessions } from './auth/sessions';
 import { BedrockService } from './bedrock/service';
+import { WorldService } from './bedrock/worlds';
 import type { AppConfig } from './config';
 import type { Db } from './db';
 import { HttpError } from './lib/errors';
@@ -20,6 +21,7 @@ import { meRoutes } from './routes/me';
 import { playerRoutes } from './routes/players';
 import { serverRoutes } from './routes/server';
 import { settingsRoutes } from './routes/settings';
+import { worldRoutes } from './routes/worlds';
 
 const CSP = [
   "default-src 'self'",
@@ -38,6 +40,7 @@ declare module 'fastify' {
   interface FastifyInstance {
     live: LiveHub;
     bedrock: BedrockService;
+    worlds: WorldService;
   }
 }
 
@@ -46,6 +49,8 @@ export async function buildApp(config: AppConfig, db: Db) {
     logger: config.logLevel === 'silent' ? false : { level: config.logLevel },
     trustProxy: config.trustProxy,
     bodyLimit: 1024 * 1024,
+    // Names of worlds and backups, percent-encoded.
+    routerOptions: { maxParamLength: 2000 },
   });
 
   app.setErrorHandler((err: FastifyError | HttpError, req, reply) => {
@@ -74,8 +79,13 @@ export async function buildApp(config: AppConfig, db: Db) {
   app.decorate('live', live);
   const bedrock = new BedrockService(config, db, live, app.log);
   app.decorate('bedrock', bedrock);
+  const worlds = new WorldService(config, db, live, bedrock, app.log);
+  app.decorate('worlds', worlds);
   app.addHook('preClose', async () => live.closeAll());
-  app.addHook('onClose', async () => bedrock.close());
+  app.addHook('onClose', async () => {
+    worlds.close();
+    await bedrock.close();
+  });
 
   await app.register(cookie);
   await app.register(rateLimit, { global: false });
@@ -91,6 +101,7 @@ export async function buildApp(config: AppConfig, db: Db) {
   await app.register(serverRoutes, { bedrock });
   await app.register(settingsRoutes, { bedrock });
   await app.register(playerRoutes, { db, config, bedrock });
+  await app.register(worldRoutes, { config, worlds });
   await app.register(liveRoutes, { db, config });
 
   const webDist = config.webDist;

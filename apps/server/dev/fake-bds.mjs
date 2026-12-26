@@ -22,7 +22,17 @@ if (fs.existsSync('fail-start')) {
   log('Something is broken', 'ERROR');
   process.exit(1);
 }
-fs.mkdirSync(`worlds/${props['level-name']}/db`, { recursive: true });
+const world = `worlds/${props['level-name']}`;
+if (fs.existsSync(`${world}/db/broken`)) {
+  log('The world is broken', 'ERROR');
+  process.exit(1);
+}
+fs.mkdirSync(`${world}/db`, { recursive: true });
+fs.writeFileSync(`${world}/levelname.txt`, props['level-name']);
+if (!fs.existsSync(`${world}/level.dat`)) fs.writeFileSync(`${world}/level.dat`, `seed ${props['level-seed']}`);
+if (!fs.existsSync(`${world}/db/CURRENT`)) fs.writeFileSync(`${world}/db/CURRENT`, 'MANIFEST-000001\n');
+/** Queries until a save is ready. */
+let saving = 0;
 
 const online = new Map();
 let hang = false;
@@ -51,7 +61,19 @@ createInterface({ input: process.stdin }).on('line', (line) => {
   else if (cmd === 'hang') hang = true;
   else if (cmd === 'changesetting') process.stdout.write(`${args[0]} has been changed\n`);
   else if (cmd === 'allowlist' || cmd === 'permission') process.stdout.write(`${cmd} ${args.join(' ')} done\n`);
-  else if (cmd === 'serveridentity') {
+  else if (cmd === 'save') {
+    if (args[0] === 'hold') {
+      saving = 2;
+      process.stdout.write('Saving...\n');
+    } else if (args[0] === 'resume') process.stdout.write('Changes to the world are resumed.\n');
+    else if (--saving > 0) process.stdout.write('A previous save has not been completed.\n');
+    else {
+      const files = fs.readdirSync(world, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => `${f.parentPath}/${f.name}`.replaceAll('\\', '/'));
+      process.stdout.write(`Data saved. Files are now ready to be copied.\n${files.map((f) => `${f.slice('worlds/'.length)}:${fs.statSync(f).size}`).join(', ')}\n`);
+      // The game goes on: files grow while they are copied.
+      fs.appendFileSync(`${world}/db/CURRENT`, 'later');
+    }
+  } else if (cmd === 'serveridentity') {
     fs.mkdirSync('keys', { recursive: true });
     fs.writeFileSync('keys/server_identity_key.pem', 'fake');
     log('Saved server identity key to keys/server_identity_key.pem.');

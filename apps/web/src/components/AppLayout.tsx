@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
 import { AppShell, Avatar, Badge, Burger, Button, Center, Group, Loader, Menu, NavLink, Stack, Text, Title, Tooltip, UnstyledButton } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import { IconAdjustments, IconChevronDown, IconCloudOff, IconLayoutDashboard, IconLogout, IconTerminal2, IconUserCircle, IconUsers, IconUsersGroup } from '@tabler/icons-react';
+import { IconAdjustments, IconChevronDown, IconCloudOff, IconLayoutDashboard, IconLogout, IconTerminal2, IconUserCircle, IconUsers, IconUsersGroup, IconWorld } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { useCan, useLogout, useMe } from '../auth';
 import { useLiveUpdates, type LiveStatus } from '../live';
@@ -39,6 +39,7 @@ export function AppLayout() {
   const links = [
     { to: '/', label: t('nav.dashboard'), icon: IconLayoutDashboard, show: true },
     { to: '/players', label: t('nav.players'), icon: IconUsersGroup, show: can('players') },
+    { to: '/worlds', label: t('nav.worlds'), icon: IconWorld, show: can('worlds') },
     { to: '/settings', label: t('nav.settings'), icon: IconAdjustments, show: can('settings') },
     { to: '/console', label: t('nav.console'), icon: IconTerminal2, show: can('console') },
     { to: '/users', label: t('nav.users'), icon: IconUsers, show: me.role === 'admin' },

@@ -17,7 +17,7 @@ npm run db:generate -w @bedrock/server -- --name <what-changed>
 
 ```
 apps/server/src/bedrock/   service.ts (state machine, child process, log), installer.ts (download, update),
-                           properties.ts (server.properties), log-parser.ts, network-check.ts
+                           properties.ts (server.properties), worlds.ts (worlds, backups), log-parser.ts, network-check.ts
 apps/server/src/           app.ts (wiring), config.ts (all env vars), routes/, services/, db/, live/ (SSE), lib/
 apps/server/dev/           fake-bds.mjs (stands in for BDS), fake-archive.mjs, dev.mjs, server.properties (as shipped)
 apps/web/src/              pages/, components/, data.ts (queries), live.ts, locales/en.json (all UI text)
@@ -32,6 +32,9 @@ packages/shared/           zod schemas and types used by both sides (TS source, 
 - **Anything sent to BDS is one line** (`commandSchema`); quote player names.
 - **Settings**: types and groups are in `packages/shared/src/settings.ts`; explanations and defaults come from the file Mojang ships. A test fails when `dev/server.properties` has keys missing there. `LIVE_SETTINGS` (service.ts) are applied without a restart.
 - **`stop` goes through `BedrockService`**, or the end of the process counts as a crash.
+- **Changing world files goes through `WorldService.exclusive`** (one job at a time; users can't start or stop the server meanwhile). Files of the open world are only read through `withSavedFiles` and only changed in `whileStopped`, which undoes the change when the server can't start with it.
+- **Backups are files, not rows**: `<world>.<UTC time>.<kind>.mcworld`. Never rename a kind. Write to `.partial-*` first, then rename.
+- **Uploads are streams** (`application/octet-stream`): check access before reading the body.
 - **BDS is only downloaded from minecraft.net**, also when the fallback list names the address.
 - **Updates keep users' files** (`KEEP`, `MIXED`, `FOREIGN` in installer.ts).
 - **CSRF**: mutating requests need `CSRF_HEADER`; web fetches go through `api.ts`.

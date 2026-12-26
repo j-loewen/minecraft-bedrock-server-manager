@@ -20,6 +20,8 @@ export interface AppConfig {
   bdsDownloadUrl: string | undefined;
   /** Program and arguments of the Minecraft server; only changed for development and tests. */
   bdsCommand: string[];
+  /** Largest world that can be uploaded (bytes); unpacked it may be four times as large. */
+  maxUploadBytes: number;
   /** How long the server gets to save and stop before it is killed (ms). */
   stopTimeoutMs: number;
   /** First delay before a crashed server is started again (ms); grows with each crash. */
@@ -56,6 +58,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     eulaAccepted: bool(env.EULA, false),
     bdsDownloadUrl: env.BDS_DOWNLOAD_URL?.trim() || undefined,
     bdsCommand: env.BDS_COMMAND ? (JSON.parse(env.BDS_COMMAND) as string[]) : ['./bedrock_server'],
+    maxUploadBytes: Math.max(1, int(env.MAX_UPLOAD_GB, 8)) * 1024 ** 3,
     stopTimeoutMs: int(env.STOP_TIMEOUT_MS, 45_000),
     restartDelayMs: int(env.RESTART_DELAY_MS, 5_000),
     liveHeartbeatMs: Math.max(50, int(env.LIVE_HEARTBEAT_MS, 25_000)),

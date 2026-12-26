@@ -19,6 +19,9 @@ export const ERROR_CODES = [
   // Settings and players
   'setting_invalid', 'settings_changed', 'file_damaged', 'gamertag_format', 'kick_reason_format', 'player_offline',
   'already_allowlisted',
+  // Worlds and backups
+  'world_name_format', 'world_exists', 'world_not_found', 'world_active', 'world_invalid', 'world_java', 'world_start_failed',
+  'world_busy', 'backup_not_found', 'backup_failed', 'disk_full',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

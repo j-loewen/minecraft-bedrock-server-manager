@@ -3,6 +3,7 @@ import path from 'node:path';
 import { Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import yauzl, { type Entry, type ZipFile } from 'yauzl';
+import yazl from 'yazl';
 
 export interface ExtractOptions {
   /** Refuse archives that unpack to more than this, whatever they claim (zip bombs). */
@@ -60,4 +61,23 @@ export async function extractZip(file: string, dest: string, { maxBytes, maxEntr
     });
     zip.readEntry();
   });
+}
+
+/** Writes files into a new archive. `length`: how much of the file to take; it may have grown. */
+export async function createZip(target: string, files: { name: string; file: string; length: number }[]): Promise<void> {
+  const zip = new yazl.ZipFile();
+  const done = new AbortController();
+  zip.on('error', (err: unknown) => done.abort(err));
+  for (const { name, file, length } of files) {
+    // Minecraft's database files are compressed already.
+    const options = { size: length, compress: !name.endsWith('.ldb') };
+    if (length === 0) zip.addBuffer(Buffer.alloc(0), name);
+    else zip.addReadStreamLazy(name, options, (open) => open(null, fs.createReadStream(file, { end: length - 1 })));
+  }
+  zip.end();
+  try {
+    await pipeline(zip.outputStream, fs.createWriteStream(target), { signal: done.signal });
+  } catch (err) {
+    throw done.signal.aborted ? done.signal.reason : err;
+  }
 }

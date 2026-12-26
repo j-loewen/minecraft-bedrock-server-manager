@@ -33,12 +33,12 @@ export async function makeApp(env: Record<string, string> = {}) {
 /** A browser-like client: keeps its session cookie and sends the CSRF header. */
 export function client(app: FastifyInstance) {
   let cookie: string | undefined;
-  async function request(method: InjectOptions['method'], url: string, payload?: unknown) {
+  async function request(method: InjectOptions['method'], url: string, payload?: unknown, headers: Record<string, string> = {}) {
     const res = await app.inject({
       method,
       url,
       payload: payload as InjectOptions['payload'],
-      headers: { [CSRF_HEADER]: CSRF_HEADER_VALUE, ...(cookie && { cookie }) },
+      headers: { [CSRF_HEADER]: CSRF_HEADER_VALUE, ...(cookie && { cookie }), ...headers },
     });
     const set = res.cookies.find((c) => c.name === 'bedrock_sid');
     if (set) cookie = set.value ? `bedrock_sid=${set.value}` : undefined;
@@ -53,6 +53,8 @@ export function client(app: FastifyInstance) {
     patch: (url: string, body?: unknown) => request('PATCH', url, body),
     put: (url: string, body?: unknown) => request('PUT', url, body),
     delete: (url: string) => request('DELETE', url),
+    /** Sends a file as the web app does. */
+    upload: (url: string, file: Buffer) => request('POST', url, file, { 'content-type': 'application/octet-stream' }),
     register: (username: string, password = 'password123') => request('POST', '/api/auth/register', { username, password }),
     login: (username: string, password = 'password123') => request('POST', '/api/auth/login', { username, password }),
   };

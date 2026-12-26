@@ -23,6 +23,18 @@ const STABLE_MS = 10 * 60_000;
 /** How long the port of the last run may stay busy before the server is started anyway. */
 const PORT_WAIT_MS = 120_000;
 
+/** How long the server may take to get its world ready for a backup. */
+const SAVE_WAIT_MS = 120_000;
+/** What Minecraft uses when level-name is not set. */
+const DEFAULT_WORLD = 'Bedrock level';
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export interface SavedFile {
+  path: string;
+  length: number;
+}
+
 /** Settings a running server can change, with a command (they are not saved by it). Values are checked before. */
 const LIVE_SETTINGS: Record<string, (value: string) => string> = {
   'allow-cheats': (v) => `changesetting allow-cheats ${v}`,
@@ -54,6 +66,11 @@ export class BedrockService {
   private closing = false;
   /** The settings the running server works with. */
   private applied: Map<string, string> | undefined;
+
+  /** World files are being changed or copied: users can't start or stop the server meanwhile. */
+  private reserved = false;
+  /** Takes the server's answers to commands of the app; true: the line is not shown in the log. */
+  private capture: ((text: string) => boolean) | undefined;
 
   private log: LogLine[] = [];
   private nextLogId = 1;
@@ -141,6 +158,8 @@ export class BedrockService {
   private setState(state: ServerState) {
     this.state = state;
     this.publish();
+    // Minecraft creates a missing world, and saves when it stops.
+    if (state === 'running' || state === 'stopped') this.live.publish({ kind: 'changed', area: 'worlds' });
   }
 
   // ---- Log
@@ -160,12 +179,12 @@ export class BedrockService {
     }, 100);
   }
 
-  private note = (text: string, level: LogLine['level'] = 'info') => this.addLog({ kind: 'app', level, text });
+  note = (text: string, level: LogLine['level'] = 'info') => this.addLog({ kind: 'app', level, text });
 
   private onLine(raw: string) {
     // eslint-disable-next-line no-control-regex
     const { level, text } = parseLine(raw.replace(/\u001b\[[0-9;]*m/g, '').trimEnd());
-    if (!text) return;
+    if (!text || this.capture?.(text)) return;
     this.addLog({ kind: 'server', level, text });
     const event = logEvent(text);
     if (!event) return;
@@ -206,6 +225,10 @@ export class BedrockService {
   assertInstalled() {
     if (this.state === 'installing') throw conflict('The server is being installed', 'busy');
     if (this.state === 'not_installed') throw conflict('The Minecraft server is not installed yet', 'not_installed');
+  }
+
+  private assertNotReserved() {
+    if (this.reserved) throw conflict('A world is being changed or backed up', 'world_busy');
   }
 
   setup(input: SetupInput) {
@@ -256,6 +279,87 @@ export class BedrockService {
     this.publish();
   }
 
+  // ---- For work on the worlds (see worlds.ts)
+
+  /** Folder of the world a process has open, or null. */
+  openWorld = () => (this.child ? this.applied?.get('level-name') || DEFAULT_WORLD : null);
+  activeWorld = () => this.properties().get('level-name') || DEFAULT_WORLD;
+
+  /** Keeps users from starting or stopping the server while `work` runs. One at a time: see WorldService. */
+  async reserve<T>(work: () => Promise<T>): Promise<T> {
+    // It may be on its way down or up again right now.
+    while (this.state === 'stopping' && !this.closing) await sleep(50);
+    this.assertInstalled();
+    if (this.closing) throw conflict('The app is shutting down', 'busy');
+    this.reserved = true;
+    try {
+      return await work();
+    } finally {
+      this.reserved = false;
+    }
+  }
+
+  /**
+   * Runs `work` with the server stopped, then starts it again if it was on. If it can't start with
+   * the change, `undo` runs and it starts as before.
+   */
+  async whileStopped(work: () => Promise<void>, undo: () => Promise<void>) {
+    const wasOn = this.state === 'running' || this.state === 'starting' || (this.state === 'crashed' && this.restartAt !== null);
+    await this.halt();
+    try {
+      await work();
+    } catch (err) {
+      if (wasOn && !this.closing) this.launch();
+      throw err;
+    }
+    if (!wasOn || this.closing) return;
+    this.launch();
+    while (this.state === 'starting' && !this.closing) await sleep(50);
+    if (this.state !== 'crashed' || this.closing) return;
+    const reason = String(this.error?.params?.reason ?? '');
+    await this.halt();
+    await undo();
+    if (!this.closing) this.launch();
+    throw conflict('The server does not start with this world', 'world_start_failed', { params: { reason } });
+  }
+
+  /**
+   * Lets a running server hold its world's files still while `copy` reads them. It gets the files
+   * (relative to the world's folder) and how much of each belongs to the saved state.
+   */
+  async withSavedFiles<T>(copy: (files: SavedFile[]) => Promise<T>): Promise<T> {
+    while (this.state === 'starting' && !this.closing) await sleep(50);
+    const child = this.child;
+    const prefix = `${this.openWorld()}/`;
+    if (this.state !== 'running' || !child) throw conflict('The server is not running', 'not_running');
+    const write = (command: string) => child.stdin?.write(`${command}\n`);
+    let ready = false;
+    let files: SavedFile[] | undefined;
+    const capture = (this.capture = (text) => {
+      if (text.startsWith('Data saved.')) return (ready = true);
+      if (ready && text.startsWith(prefix)) {
+        files ??= [...text.matchAll(/(.+?):(\d+)(?:, |$)/g)].map((m) => ({ path: m[1]!.slice(prefix.length), length: Number(m[2]) }));
+        return true;
+      }
+      return /^(Saving\.\.\.|A previous save has not been completed|Changes to the world are resumed)/.test(text);
+    });
+    write('save hold');
+    try {
+      const until = Date.now() + SAVE_WAIT_MS;
+      while (!files) {
+        if (this.child !== child || Date.now() > until) throw new HttpError(500, 'backup_failed', 'The server did not get its world ready for copying');
+        write('save query');
+        for (let i = 0; i < 20 && !files; i++) await sleep(50);
+      }
+      return await copy(files);
+    } finally {
+      write('save resume');
+      setTimeout(() => {
+        if (this.capture === capture) this.capture = undefined;
+      }, 2000).unref();
+    }
+  }
+
   private applyLive() {
     const props = this.properties();
     for (const [key, command] of Object.entries(LIVE_SETTINGS)) {
@@ -271,6 +375,7 @@ export class BedrockService {
 
   start() {
     this.assertInstalled();
+    this.assertNotReserved();
     if (this.state !== 'stopped' && this.state !== 'crashed') throw conflict('The server is already running', 'already_running');
     this.crashes = 0;
     setSetting(this.db, 'shouldRun', true);
@@ -280,6 +385,7 @@ export class BedrockService {
   /** Stops the server, letting it save. Resolves when it has ended. */
   stop(): Promise<void> {
     this.assertInstalled();
+    this.assertNotReserved();
     if (this.state === 'stopping') throw conflict('The server is already stopping', 'busy');
     if (this.state === 'stopped') throw conflict('The server is not running', 'not_running');
     setSetting(this.db, 'shouldRun', false);
@@ -288,6 +394,7 @@ export class BedrockService {
 
   restart() {
     this.assertInstalled();
+    this.assertNotReserved();
     if (this.state !== 'running' && this.state !== 'starting') throw conflict('The server is not running', 'not_running');
     void this.halt().then(() => {
       if (!this.closing && this.state === 'stopped') this.launch();

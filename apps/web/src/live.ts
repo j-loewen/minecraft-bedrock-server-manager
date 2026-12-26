@@ -9,7 +9,7 @@ export type LiveStatus = 'connecting' | 'live' | 'offline';
 
 /** After connecting again: events were missed, and the app may have been restarted. */
 function refreshAll(qc: QueryClient) {
-  for (const key of [meKey, keys.server, keys.connection, keys.log, keys.users, keys.settings, keys.players]) void qc.invalidateQueries({ queryKey: key });
+  for (const key of [meKey, keys.server, keys.connection, keys.log, keys.users, keys.settings, keys.players, keys.worlds]) void qc.invalidateQueries({ queryKey: key });
 }
 
 function handle(qc: QueryClient, event: LiveEvent) {

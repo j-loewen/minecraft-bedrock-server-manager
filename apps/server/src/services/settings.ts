@@ -1,4 +1,5 @@
 import { eq } from 'drizzle-orm';
+import type { BackupSettings } from '@bedrock/shared';
 import type { Db } from '../db';
 import { settings } from '../db/schema';
 
@@ -9,6 +10,7 @@ interface AppSettings {
   eulaAccepted: boolean;
   /** The Minecraft server should be running: false after someone stopped it, also across restarts of the container. */
   shouldRun: boolean;
+  backups: BackupSettings;
 }
 
 export function getSetting<K extends keyof AppSettings>(db: Db, key: K): AppSettings[K] | undefined {

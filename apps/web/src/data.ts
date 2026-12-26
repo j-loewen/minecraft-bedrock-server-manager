@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { AllowlistAddInput, AllowlistRemoveInput, ConnectionReport, LogLine, PlayerLevel, PlayersDto, ReplaceSettingsInput, ServerStatus, SettingsDto, SetupInput, UpdateSettingsInput } from '@bedrock/shared';
-import { api } from './api';
+import type { AllowlistAddInput, AllowlistRemoveInput, BackupSettings, ConnectionReport, CreateWorldInput, LogLine, PlayerLevel, PlayersDto, ReplaceSettingsInput, ServerStatus, SettingsDto, SetupInput, UpdateSettingsInput, WorldsDto } from '@bedrock/shared';
+import { api, upload } from './api';
 import { useCan } from './auth';
 import { notifyError } from './lib/notify';
 
@@ -10,6 +10,7 @@ export const keys = {
   log: ['log'] as const,
   settings: ['settings'] as const,
   players: ['players'] as const,
+  worlds: ['worlds'] as const,
   users: ['admin', 'users'] as const,
 };
 
@@ -70,3 +71,29 @@ export const usePlayerLevel = () =>
   useSaving(keys.players, ({ xuid, level }: { xuid: string; level: PlayerLevel | null }) => api<PlayersDto>(`/api/players/${xuid}/level`, 'PUT', { level }));
 export const useKick = () =>
   useMutation({ mutationFn: ({ xuid, reason }: { xuid: string; reason: string }) => api<void>(`/api/players/${xuid}/kick`, 'POST', { reason }), onError: notifyError });
+
+export function useWorlds() {
+  const can = useCan();
+  return useQuery({ queryKey: keys.worlds, queryFn: () => api<WorldsDto>('/api/worlds'), enabled: can('worlds') });
+}
+
+export const worldUrl = (name: string) => `/api/worlds/${encodeURIComponent(name)}`;
+export const backupUrl = (id: string) => `/api/backups/${encodeURIComponent(id)}`;
+
+/** Work on worlds and backups. It can take a while, and answers when it is done. */
+function useWorldWork<Input, Result>(work: (input: Input) => Promise<Result>) {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: work, onSettled: () => qc.invalidateQueries({ queryKey: keys.worlds }), onError: notifyError });
+}
+
+export const useCreateWorld = () => useWorldWork((input: CreateWorldInput) => api('/api/worlds', 'POST', input));
+export const useWorldAction = () =>
+  useWorldWork(({ world, action, name }: { world: string; action: 'activate' | 'backup' | 'rename' | 'duplicate'; name?: string }) =>
+    api(`${worldUrl(world)}/${action}`, 'POST', name === undefined ? undefined : { name }));
+export const useDeleteWorld = () => useWorldWork((world: string) => api(worldUrl(world), 'DELETE'));
+export const useUploadWorld = () =>
+  useWorldWork(({ file, replace, onProgress }: { file: File; replace?: string; onProgress: (share: number) => void }) =>
+    upload<{ name: string }>(`/api/worlds/upload?${new URLSearchParams({ file: file.name, ...(replace !== undefined && { replace }) })}`, file, onProgress));
+export const useBackupSettings = () => useWorldWork((input: BackupSettings) => api('/api/backups/settings', 'PUT', input));
+export const useRestoreBackup = () => useWorldWork((id: string) => api(`${backupUrl(id)}/restore`, 'POST'));
+export const useDeleteBackup = () => useWorldWork((id: string) => api(backupUrl(id), 'DELETE'));

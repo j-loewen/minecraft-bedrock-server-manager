@@ -42,6 +42,11 @@ export async function settingsRoutes(app: FastifyInstance, { bedrock }: { bedroc
     };
   };
 
+  /** Pages that show a setting, also in the tab that made the change: allowlist and default level, active world. */
+  const alsoChanged = () => {
+    for (const area of ['players', 'worlds'] as const) app.live.publish({ kind: 'changed', area });
+  };
+
   app.get('/api/settings', async (req) => {
     requirePermission(req, 'settings');
     return read();
@@ -54,8 +59,7 @@ export async function settingsRoutes(app: FastifyInstance, { bedrock }: { bedroc
     assertValid(Object.entries(changes).filter((c): c is [string, string] => c[1] !== null));
     bedrock.changeProperties(changes);
     publishChange(req, 'settings');
-    // They show the allowlist switch and the default level, also in the tab that made the change.
-    app.live.publish({ kind: 'changed', area: 'players' });
+    alsoChanged();
     return read();
   });
 
@@ -67,8 +71,7 @@ export async function settingsRoutes(app: FastifyInstance, { bedrock }: { bedroc
     assertValid(parseProperties(text));
     bedrock.writeProperties(text.replace(/\r\n/g, '\n'));
     publishChange(req, 'settings');
-    // They show the allowlist switch and the default level, also in the tab that made the change.
-    app.live.publish({ kind: 'changed', area: 'players' });
+    alsoChanged();
     return read();
   });
 }
