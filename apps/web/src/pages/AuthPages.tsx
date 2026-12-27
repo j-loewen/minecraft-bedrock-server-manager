@@ -12,7 +12,7 @@ export function AuthCard({ title, subtitle, children }: { title: string; subtitl
   return (
     <Center mih="100dvh" p="md">
       <Stack w="100%" maw={400} gap="lg">
-        <Group justify="space-between">
+        <Group wrap="nowrap" justify="space-between">
           <Logo height={36} />
           <ThemeToggle />
         </Group>

@@ -10,7 +10,7 @@ import { extractZip } from '../lib/zip';
 const LINKS_URL = 'https://net.web.minecraft-services.net/api/v1.0/download/links';
 /** Community-kept list of Mojang's addresses, for when Mojang's lookup is down. */
 const FALLBACK_URL = 'https://raw.githubusercontent.com/kittizz/bedrock-server-downloads/refs/heads/main/bedrock-server-downloads.json';
-const USER_AGENT = 'bedrock-manager';
+const USER_AGENT = 'minecraft-bedrock-server-manager';
 
 /** Users' files: put there by the first installation, never touched by later ones. */
 const KEEP = new Set(['server.properties', 'allowlist.json', 'permissions.json', 'packetlimitconfig.json', 'profanity_filter.wlist']);

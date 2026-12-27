@@ -1,4 +1,4 @@
-# Bedrock Manager
+# Minecraft Bedrock Server Manager
 
 A Minecraft Bedrock Dedicated Server (BDS) with a web UI in one Docker container. Fastify + SQLite (Drizzle) API, React + Mantine SPA, npm workspaces `@bedrock/*`. The setup copies the sibling project `../magpie`; look there for proven patterns.
 
@@ -48,7 +48,7 @@ packages/shared/           zod schemas and types used by both sides (TS source, 
 
 ## Publishing
 
-`.github/workflows/`: `ci.yml` (push to `main`: checks, then `ghcr.io/j-loewen/minecraft-bedrock-server:dev` and `:sha-*`), `release.yml` (tag `v*.*.*`: checks, `:latest` and version tags, GitHub release). The repository is public: no private addresses, paths or data in commits.
+`.github/workflows/`: `ci.yml` (push to `main`: checks, then `ghcr.io/j-loewen/minecraft-bedrock-server-manager:dev` and `:sha-*`), `release.yml` (tag `v*.*.*`: checks, `:latest` and version tags, GitHub release). The repository is public: no private addresses, paths or data in commits.
 
 ## BDS facts (checked in 1.26.71.1)
 

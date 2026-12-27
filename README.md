@@ -1,4 +1,4 @@
-# Bedrock Manager
+# Minecraft Bedrock Server Manager
 
 A Minecraft Bedrock Dedicated Server with a web UI, in one Docker container.
 
@@ -16,13 +16,13 @@ Open `http://<host>:8092`, create the first account (it becomes the admin), acce
 
 ### Without building it yourself
 
-Each release is published as `ghcr.io/j-loewen/minecraft-bedrock-server`, with `latest` as the newest one; `dev` is the current state of `main`. Put this in a `docker-compose.yml`:
+Each release is published as `ghcr.io/j-loewen/minecraft-bedrock-server-manager`, with `latest` as the newest one; `dev` is the current state of `main`. Put this in a `docker-compose.yml`:
 
 ```yaml
 services:
-  minecraft-bedrock-server:
-    image: ghcr.io/j-loewen/minecraft-bedrock-server:latest
-    container_name: minecraft-bedrock-server
+  minecraft-bedrock-server-manager:
+    image: ghcr.io/j-loewen/minecraft-bedrock-server-manager:latest
+    container_name: minecraft-bedrock-server-manager
     restart: unless-stopped
     network_mode: host
     stop_grace_period: 60s
@@ -79,8 +79,8 @@ Admins see on the Activity page who did what, including commands from the consol
 
 `npm install`, then `npm run dev` and open http://localhost:5173. This uses a fake Minecraft server (`apps/server/dev/fake-bds.mjs`), so it works on any system. `npm test` and `npm run typecheck` must pass.
 
-GitHub checks every push. A push to `main` publishes the `dev` image, a version tag (`git tag -a v0.1.0 -m "Bedrock Manager 0.1.0" && git push origin v0.1.0`) publishes a release.
+GitHub checks every push. A push to `main` publishes the `dev` image, a version tag (`git tag -a v0.1.0 -m "Minecraft Bedrock Server Manager 0.1.0" && git push origin v0.1.0`) publishes a release.
 
 ## License
 
-Free software under the [GNU Affero General Public License v3.0](LICENSE.txt) or later. This covers Bedrock Manager only: the Minecraft server is Mojang's, is downloaded from minecraft.net when you install it, and has its own [EULA](https://www.minecraft.net/eula). Not affiliated with Mojang or Microsoft.
+Free software under the [GNU Affero General Public License v3.0](LICENSE.txt) or later. This covers Minecraft Bedrock Server Manager only: the Minecraft server is Mojang's, is downloaded from minecraft.net when you install it, and has its own [EULA](https://www.minecraft.net/eula). Not affiliated with Mojang or Microsoft.

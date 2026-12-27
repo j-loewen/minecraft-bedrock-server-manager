@@ -1,8 +1,9 @@
 services:
-  minecraft-bedrock-server:
+  minecraft-bedrock-server-manager:
     build: .
-    image: bedrock-manager:latest
-    container_name: minecraft-bedrock-server
+    # Built from this folder. The name is the one of the published image.
+    image: ghcr.io/j-loewen/minecraft-bedrock-server-manager:latest
+    container_name: minecraft-bedrock-server-manager
     restart: unless-stopped
     # Needed for the server to show up on the LAN: devices look for it with broadcasts, which do
     # not reach a container with its own Docker network. So there is no "ports:" section; the web

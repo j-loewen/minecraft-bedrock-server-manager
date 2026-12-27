@@ -26,7 +26,7 @@ jobs:
           push: false
           cache-from: type=gha
 
-  # main: publish ghcr.io/<owner>/minecraft-bedrock-server:dev and :sha-<commit>.
+  # main: publish ghcr.io/<owner>/minecraft-bedrock-server-manager:dev and :sha-<commit>.
   dev-image:
     name: Dev image
     needs: checks

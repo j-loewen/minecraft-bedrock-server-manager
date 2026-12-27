@@ -1,7 +1,7 @@
 name: Release
 
-# Push a version tag to release:  git tag -a v0.1.0 -m "Bedrock Manager 0.1.0" && git push origin v0.1.0
-# Publishes ghcr.io/<owner>/minecraft-bedrock-server:0.1.0, :0.1 and :latest, then creates the GitHub release.
+# Push a version tag to release:  git tag -a v0.1.0 -m "Minecraft Bedrock Server Manager 0.1.0" && git push origin v0.1.0
+# Publishes ghcr.io/<owner>/minecraft-bedrock-server-manager:0.1.0, :0.1 and :latest, then creates the GitHub release.
 # Tags with a suffix (v0.1.0-beta.1) become pre-releases and get only their full version tag.
 
 on:
@@ -46,5 +46,5 @@ jobs:
           version="${TAG#v}"
           prerelease=()
           [[ "$version" == *-* ]] && prerelease=(--prerelease)
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Bedrock Manager $version" \
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Minecraft Bedrock Server Manager $version" \
             --notes "Docker image: \`ghcr.io/${GITHUB_REPOSITORY,,}:$version\` (linux/amd64)" --generate-notes "${prerelease[@]}"

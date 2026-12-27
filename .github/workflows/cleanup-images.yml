@@ -4,7 +4,7 @@ name: Clean up dev images
 # Release images (latest, 1.2, 1.2.3) are never touched. Runs after each dev build (ci.yml);
 # start it by hand from the Actions tab to see what it would delete (dry run by default).
 #
-# One-time setup: on the package page (Packages -> minecraft-bedrock-server -> Package settings -> Manage Actions
+# One-time setup: on the package page (Packages -> minecraft-bedrock-server-manager -> Package settings -> Manage Actions
 # access), give this repository the Admin role. Without it the token may not delete versions.
 
 on:
@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: dataaxiom/ghcr-cleanup-action@v1
         with:
-          package: minecraft-bedrock-server
+          package: minecraft-bedrock-server-manager
           # Old dev builds: all but the 10 newest sha-* images.
           delete-tags: sha-*
           keep-n-tagged: 10
