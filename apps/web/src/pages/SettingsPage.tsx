@@ -1,9 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Navigate, useBlocker } from '@tanstack/react-router';
-import { ActionIcon, Button, Card, Code, Group, Loader, SegmentedControl, Select, Spoiler, Stack, Switch, Text, Textarea, TextInput, Title, Tooltip } from '@mantine/core';
+import { ActionIcon, Badge, Button, Card, Code, Group, Loader, SegmentedControl, Select, Spoiler, Stack, Switch, Tabs, Text, Textarea, TextInput, Title, Tooltip } from '@mantine/core';
 import { IconRestore, IconSearch } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
-import { SETTING_GROUPS, settingValueOk, type SettingDto, type SettingsDto } from '@bedrock/shared';
+import { SETTING_GROUPS, settingValueOk, type SettingDto, type SettingGroup, type SettingsDto } from '@bedrock/shared';
 import { useCan } from '../auth';
 import { RestartNotice } from '../components/RestartNotice';
 import { useSaveSettings, useSaveSettingsFile, useServer, useSettings } from '../data';
@@ -50,6 +50,7 @@ function SettingsForm({ data, onDirty }: { data: SettingsDto; onDirty: (dirty: b
   const { t, i18n } = useTranslation();
   const save = useSaveSettings();
   const [search, setSearch] = useState('');
+  const [tab, setTab] = useState<SettingGroup>('general');
   /** Edited settings; null: back to the default. */
   const [changes, setChangesState] = useState<Record<string, string | null>>({});
   const setChanges = (next: Record<string, string | null>) => {
@@ -71,38 +72,60 @@ function SettingsForm({ data, onDirty }: { data: SettingsDto; onDirty: (dirty: b
   const wanted = search.trim().toLowerCase();
   const shown = data.settings.filter((s) => !wanted || `${s.key} ${nameOf(s.key)} ${s.description}`.toLowerCase().includes(wanted));
   const count = Object.keys(changes).length;
-  const invalid = Object.entries(changes).some(([key, value]) => value !== null && !settingValueOk(key, value.trim()));
+  const isInvalid = (key: string) => {
+    const value = changes[key];
+    return value != null && !settingValueOk(key, value.trim());
+  };
+  const invalid = Object.keys(changes).some(isInvalid);
+  const groups = SETTING_GROUPS.filter((g) => data.settings.some((s) => s.group === g));
+  const active = groups.includes(tab) ? tab : groups[0];
   const submit = () => {
     const trimmed = Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v?.trim() ?? null]));
     save.mutate({ changes: trimmed }, { onSuccess: () => { setChanges({}); notifyOk(t('settings.saved')); } });
   };
 
+  const fields = (group: SettingGroup) => (
+    <Stack gap="lg">
+      {shown.filter((s) => s.group === group).map((s) => <Field key={s.key} setting={s} name={nameOf(s.key)} change={changes[s.key]} onEdit={(value) => edit(s, value)} />)}
+    </Stack>
+  );
+  /** Changes in tabs that are not open would go unnoticed, above all those that keep the form from being saved. */
+  const changedBadge = (group: SettingGroup) => {
+    const keys = data.settings.filter((s) => s.group === group && changes[s.key] !== undefined).map((s) => s.key);
+    if (!keys.length) return undefined;
+    return <Badge size="sm" circle color={keys.some(isInvalid) ? 'red' : 'orange'} aria-label={t('settings.unsaved', { count: keys.length })}>{keys.length}</Badge>;
+  };
+
   return (
-    <>
-      <TextInput aria-label={t('settings.search')} placeholder={t('settings.search')} leftSection={<IconSearch size={16} />} value={search} onChange={(e) => setSearch(e.currentTarget.value)} />
-      {shown.length === 0 && <Text c="dimmed">{t('settings.nothing')}</Text>}
-      {SETTING_GROUPS.map((group) => {
-        const settings = shown.filter((s) => s.group === group);
-        if (!settings.length) return null;
-        return (
-          <Card key={group} withBorder>
-            <Title order={3} size="h4" mb="md">{t(`settings.groups.${group}`)}</Title>
-            <Stack gap="lg">
-              {settings.map((s) => <Field key={s.key} setting={s} name={nameOf(s.key)} change={changes[s.key]} onEdit={(value) => edit(s, value)} />)}
-            </Stack>
-          </Card>
-        );
-      })}
-      {count > 0 && (
-        <SaveBar>
-          <Text size="sm">{t('settings.unsaved', { count })}</Text>
-          <Group gap="xs">
-            <Button variant="default" onClick={() => setChanges({})}>{t('settings.discard')}</Button>
-            <Button onClick={submit} disabled={invalid} loading={save.isPending}>{t('common.save')}</Button>
-          </Group>
-        </SaveBar>
-      )}
-    </>
+    // A search looks through all groups, so no tab is selected meanwhile; choosing one ends it.
+    <Tabs value={wanted ? null : (active ?? null)} onChange={(g) => { setTab(g as SettingGroup); setSearch(''); }}>
+      <Stack>
+        <TextInput aria-label={t('settings.search')} placeholder={t('settings.search')} leftSection={<IconSearch size={16} />} value={search} onChange={(e) => setSearch(e.currentTarget.value)} />
+        <Tabs.List>
+          {groups.map((g) => <Tabs.Tab key={g} value={g} rightSection={changedBadge(g)}>{t(`settings.groups.${g}`)}</Tabs.Tab>)}
+        </Tabs.List>
+        {shown.length === 0 && <Text c="dimmed">{t('settings.nothing')}</Text>}
+        {wanted ? (
+          groups.filter((g) => shown.some((s) => s.group === g)).map((g) => (
+            <Card key={g} withBorder>
+              <Title order={3} size="h4" mb="md">{t(`settings.groups.${g}`)}</Title>
+              {fields(g)}
+            </Card>
+          ))
+        ) : (
+          active && <Tabs.Panel value={active}><Card withBorder>{fields(active)}</Card></Tabs.Panel>
+        )}
+        {count > 0 && (
+          <SaveBar>
+            <Text size="sm">{t('settings.unsaved', { count })}</Text>
+            <Group gap="xs">
+              <Button variant="default" onClick={() => setChanges({})}>{t('settings.discard')}</Button>
+              <Button onClick={submit} disabled={invalid} loading={save.isPending}>{t('common.save')}</Button>
+            </Group>
+          </SaveBar>
+        )}
+      </Stack>
+    </Tabs>
   );
 }
 

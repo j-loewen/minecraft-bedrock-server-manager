@@ -316,9 +316,9 @@
       "players": "Players",
       "network": "Network",
       "performance": "Performance",
-      "anticheat": "Movement and cheat checks",
-      "logging": "Logging and diagnostics",
-      "scripting": "Script debugging",
+      "anticheat": "Cheat checks",
+      "logging": "Logging",
+      "scripting": "Scripts",
       "other": "Other"
     },
     "names": {
