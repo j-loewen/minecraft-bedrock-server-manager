@@ -26,24 +26,31 @@ const spawnSchema = z.object({
   z: coordinate,
 });
 
+export const DIFFICULTIES = ['peaceful', 'easy', 'normal', 'hard'] as const;
+
 /** Only what is to be changed. */
 export const worldOptionsSchema = z.object({
   experiments: z.record(z.string().max(100), z.boolean()).optional(),
   rules: z.record(z.string().max(100), z.union([z.boolean(), z.number().int().min(0).max(2147483647)])).optional(),
   hardcore: z.boolean().optional(),
   spawn: spawnSchema.optional(),
+  difficulty: z.enum(DIFFICULTIES).optional(),
+  cheats: z.boolean().optional(),
 });
 export type WorldOptionsInput = z.infer<typeof worldOptionsSchema>;
 
 export interface WorldOptionsDto {
   experiments: { id: string; on: boolean }[];
-  /** null while the server uses the world: it keeps newer values than the file. */
-  rules: Record<string, boolean | number> | null;
+  /** From the server while it uses the world, which can have rules with texts too; null: it can't tell now. */
+  rules: Record<string, boolean | number | string> | null;
+  /** null: never set for this world. It then keeps what server.properties has when the server switches to it. */
+  difficulty: string | null;
+  cheats: boolean | null;
   hardcore: boolean;
   spawn: z.infer<typeof spawnSchema>;
   seed: string | null;
   /** Minecraft version it was last used with. */
   version: string | null;
-  /** The server runs with it, and restarts for changes. */
+  /** The server runs with it, and restarts for changes in level.dat. */
   inUse: boolean;
 }

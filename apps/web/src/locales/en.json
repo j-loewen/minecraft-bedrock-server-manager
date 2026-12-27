@@ -649,14 +649,21 @@
     }
   },
   "options": {
-    "menu": "World options…",
+    "menu": "World options",
     "title": "Options of {{name}}",
+    "tabs": {
+      "general": "General",
+      "rules": "Game rules",
+      "experiments": "Experiments"
+    },
+    "cheats": "Cheats",
+    "cheatsHint": "Commands such as time and weather need them. A world that had cheats on no longer gives achievements.",
+    "notSet": "Not set for this world: it keeps what the server has when you switch to it.",
     "seed": "Seed",
     "copySeed": "Copy the seed",
     "seedCopied": "Seed copied",
     "seedMap": "Seed map",
     "version": "Last used with Minecraft {{version}}",
-    "experiments": "Experiments",
     "experimentsHint": "Unfinished features. A world with experiments gives no achievements, also after they are switched off again, and may have trouble with later versions.",
     "names": {
       "gametest": "Beta APIs",
@@ -682,8 +689,7 @@
     "spawnHint": "Where new players start. Leave the height (Y) empty to let Minecraft find the ground.",
     "hardcore": "Hardcore",
     "hardcoreHint": "Players who die can't come back.",
-    "rules": "Game rules",
-    "rulesInUse": "The server uses this world: change its game rules with the quick actions in the console.",
+    "noRules": "The server uses this world and can't tell its game rules right now. They appear here once it is running.",
     "backup": "A backup is made first.",
     "saved": "Options of {{name}} saved",
     "confirm": "Save the options of {{name}}? A backup is made first."

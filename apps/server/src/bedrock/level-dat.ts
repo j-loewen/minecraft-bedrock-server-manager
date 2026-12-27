@@ -51,7 +51,7 @@ const experimentsOf = ({ root }: Level): Compound | undefined => {
 
 export const experimentOn = (level: Level, id: string) => Boolean(number(experimentsOf(level), id));
 
-export function describeLevel(level: Level): Omit<WorldOptionsDto, 'inUse'> {
+export function describeLevel(level: Level): Omit<WorldOptionsDto, 'inUse' | 'difficulty' | 'cheats'> {
   const { root } = level;
   const inFile = [...(experimentsOf(level)?.entries.keys() ?? [])].filter((id) => !FLAGS.has(id));
   const seed = root.entries.get('RandomSeed');

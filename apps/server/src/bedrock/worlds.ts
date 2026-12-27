@@ -282,40 +282,60 @@ export class WorldService {
 
   // ---- Options in level.dat
 
-  options(world: string): WorldOptionsDto {
+  async options(world: string): Promise<WorldOptionsDto> {
     this.bedrock.assertInstalled();
     this.assertExists(world);
     const inUse = this.bedrock.openWorld() === world;
     const described = describeLevel(readLevel(this.dirOf(world)));
-    return { ...described, inUse, rules: inUse ? null : described.rules };
+    const { difficulty = null, 'allow-cheats': cheats } = this.bedrock.worldSettings(world);
+    return { ...described, inUse, rules: inUse ? await this.openRules() : described.rules, difficulty, cheats: cheats === undefined ? null : cheats === 'true' };
   }
 
-  /** Returns what was changed, as text. */
-  setOptions = (world: string, input: WorldOptionsInput) =>
+  /** The server keeps newer values than the file. */
+  private async openRules(): Promise<WorldOptionsDto['rules']> {
+    if (this.bedrock.status().state !== 'running') return null;
+    const rules = await this.bedrock.gameRules();
+    return rules && Object.fromEntries(Object.entries(rules).map(([rule, v]) => [rule, v === 'true' ? true : v === 'false' ? false : /^-?\d+$/.test(v) ? Number(v) : v]));
+  }
+
+  /** Returns what was changed, as text. Only changes in level.dat need a backup and a restart. */
+  setOptions = (world: string, { difficulty, cheats, rules = {}, ...inFile }: WorldOptionsInput) =>
     this.exclusive(async () => {
       this.assertExists(world);
-      // Before the server is stopped: is it possible, and is there anything to do?
-      if (!changeLevel(readLevel(this.dirOf(world)), input).length) return [];
-      const file = levelFile(this.dirOf(world));
-      let before: Buffer | undefined;
-      let changes: string[] = [];
-      const work = async () => {
-        await this.makeBackup(world, 'before-change');
-        // Read again: Minecraft writes it when it stops.
-        before = fs.readFileSync(file);
-        const level = readLevel(this.dirOf(world));
-        changes = changeLevel(level, input);
-        writeFileAtomic(file, serializeLevel(level));
-      };
-      const undo = async () => {
-        if (before) writeFileAtomic(file, before);
-      };
-      if (this.bedrock.openWorld() === world) await this.bedrock.whileStopped(work, undo);
-      else await work();
-      // The Add-ons page shows whether an experiment is missing.
-      this.live.publish({ kind: 'changed', area: 'addons' });
-      return changes;
+      // The running server takes game rules as commands, and would overwrite them in the file.
+      const live = this.bedrock.openWorld() === world && Object.keys(rules).length > 0;
+      const commands = live ? await this.bedrock.checkRules(rules) : [];
+      const changes = await this.changeFile(world, live ? inFile : { ...inFile, rules });
+      this.bedrock.setRules(commands);
+      changes.push(...commands.map(([rule, value]) => `${rule}=${value}`));
+      const settings = this.bedrock.setWorldSettings(world, { difficulty, 'allow-cheats': cheats === undefined ? undefined : String(cheats) });
+      if (settings.length) this.live.publish({ kind: 'changed', area: 'settings' });
+      return [...changes, ...settings];
     });
+
+  private async changeFile(world: string, input: WorldOptionsInput): Promise<string[]> {
+    // Before the server is stopped: is it possible, and is there anything to do?
+    if (!changeLevel(readLevel(this.dirOf(world)), input).length) return [];
+    const file = levelFile(this.dirOf(world));
+    let before: Buffer | undefined;
+    let changes: string[] = [];
+    const work = async () => {
+      await this.makeBackup(world, 'before-change');
+      // Read again: Minecraft writes it when it stops.
+      before = fs.readFileSync(file);
+      const level = readLevel(this.dirOf(world));
+      changes = changeLevel(level, input);
+      writeFileAtomic(file, serializeLevel(level));
+    };
+    const undo = async () => {
+      if (before) writeFileAtomic(file, before);
+    };
+    if (this.bedrock.openWorld() === world) await this.bedrock.whileStopped(work, undo);
+    else await work();
+    // The Add-ons page shows whether an experiment is missing.
+    this.live.publish({ kind: 'changed', area: 'addons' });
+    return changes;
+  }
 
   // ---- Changing worlds
 
@@ -326,6 +346,8 @@ export class WorldService {
       async () => this.bedrock.changeProperties({ 'level-name': world, ...more }),
       async () => this.bedrock.writeProperties(before),
     );
+    // Its difficulty and cheats came with it.
+    this.live.publish({ kind: 'changed', area: 'settings' });
   }
 
   switchTo = (world: string) =>
@@ -337,6 +359,7 @@ export class WorldService {
   create = (name: string, seed: string) =>
     this.exclusive(async () => {
       this.assertFree(name);
+      this.bedrock.forgetWorldSettings(name);
       await this.activate(name, { 'level-seed': seed });
     });
 
@@ -349,10 +372,15 @@ export class WorldService {
       const move = async (from: string, to: string) => {
         await fs.promises.rename(this.dirOf(from), this.dirOf(to));
         await fs.promises.writeFile(path.join(this.dirOf(to), 'levelname.txt'), to);
-        if (active) this.bedrock.changeProperties({ 'level-name': to });
+        if (active) {
+          // The same world: it keeps its settings, whatever a former one with this name had.
+          this.bedrock.forgetWorldSettings(to);
+          this.bedrock.changeProperties({ 'level-name': to });
+        }
       };
       if (this.bedrock.openWorld() === world) await this.bedrock.whileStopped(() => move(world, name), () => move(name, world));
       else await move(world, name);
+      this.bedrock.moveWorldSettings(world, name);
       // They belong to the world, not to its old name.
       for (const { id } of this.backups().filter((b) => b.world === world)) {
         const target = path.join(this.backupsDir, name + id.slice(world.length));
@@ -375,6 +403,8 @@ export class WorldService {
         });
         await this.place(path.join(work, 'world'), name);
       });
+      this.bedrock.forgetWorldSettings(name);
+      this.bedrock.setWorldSettings(name, this.bedrock.worldSettings(world));
     });
 
   remove = (world: string) =>
@@ -470,6 +500,7 @@ export class WorldService {
         if (name) this.assertFree(name);
         const target = name ?? this.freeName(readText(path.join(source, 'levelname.txt')) ?? '', file ?? '');
         await this.place(source, target);
+        this.bedrock.forgetWorldSettings(target);
         return target;
       });
     });

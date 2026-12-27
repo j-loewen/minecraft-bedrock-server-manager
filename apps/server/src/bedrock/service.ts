@@ -11,7 +11,7 @@ import { readText, writeFileAtomic } from '../lib/files';
 import type { LiveHub } from '../live/hub';
 import type { ActivityLog } from '../services/activity';
 import { recordJoin, recordLeave } from '../services/seen-players';
-import { getSetting, setSetting } from '../services/settings';
+import { getSetting, setSetting, type WorldSettings } from '../services/settings';
 import { DEFAULT_PROPERTIES, install, installedVersion, latestRelease } from './installer';
 import { logEvent, parseLine, parseRules } from './log-parser';
 import { connectionReport, tcpPortInUse } from './network-check';
@@ -29,6 +29,11 @@ const SAVE_WAIT_MS = 120_000;
 /** What Minecraft uses when level-name is not set. */
 const DEFAULT_WORLD = 'Bedrock level';
 
+/** Settings that differ between worlds, with what counts when the shipped file has no default. */
+const WORLD_SETTINGS = { difficulty: 'easy', 'allow-cheats': 'false' } as const;
+const WORLD_KEYS = Object.keys(WORLD_SETTINGS) as (keyof typeof WORLD_SETTINGS)[];
+
+const worldIn = (props: Map<string, string>) => props.get('level-name') || DEFAULT_WORLD;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export interface SavedFile {
@@ -278,18 +283,73 @@ export class BedrockService {
     this.writeProperties(updateProperties(this.propertiesText(), changes));
   }
 
-  /** Replaces server.properties. A running server takes over what it can without a restart. */
+  /**
+   * Replaces server.properties. A running server takes over what it can without a restart. When
+   * another world becomes the active one, its own settings come with it.
+   */
   writeProperties(text: string) {
-    writeFileAtomic(this.propertiesFile(), text);
+    writeFileAtomic(this.propertiesFile(), this.withWorldSettings(text));
     if (this.state === 'running') this.applyLive();
     this.publish();
+  }
+
+  // ---- Settings of worlds: in server.properties for the active world, kept by the app for the others
+
+  private storedSettings(world: string): WorldSettings {
+    const all = getSetting(this.db, 'worldSettings') ?? {};
+    return Object.hasOwn(all, world) ? all[world]! : {};
+  }
+
+  /** null: forget them. */
+  private storeSettings(world: string, settings: WorldSettings | null) {
+    const others = Object.entries(getSetting(this.db, 'worldSettings') ?? {}).filter(([name]) => name !== world);
+    setSetting(this.db, 'worldSettings', Object.fromEntries(settings ? [...others, [world, settings]] : others));
+  }
+
+  private settingsIn(props: Map<string, string>): WorldSettings {
+    const defaults = new Map(describeProperties(this.shippedProperties()).map((s) => [s.key, s.default]));
+    return Object.fromEntries(WORLD_KEYS.map((key) => [key, props.get(key) ?? defaults.get(key) ?? WORLD_SETTINGS[key]]));
+  }
+
+  /** On a change of the active world: keeps the settings of the old one, and puts in those of the new one. */
+  private withWorldSettings(text: string): string {
+    const before = this.properties();
+    const after = parseProperties(text);
+    if (worldIn(before) === worldIn(after)) return text;
+    this.storeSettings(worldIn(before), this.settingsIn(before));
+    const own = this.storedSettings(worldIn(after));
+    // What was changed together with the world is meant for it.
+    const changes = WORLD_KEYS.filter((key) => own[key] !== undefined && before.get(key) === after.get(key)).map((key) => [key, own[key]!]);
+    return updateProperties(text, Object.fromEntries(changes));
+  }
+
+  worldSettings = (world: string): WorldSettings => (world === this.activeWorld() ? this.settingsIn(this.properties()) : this.storedSettings(world));
+
+  /** Returns what was changed, as text. */
+  setWorldSettings(world: string, wanted: WorldSettings): string[] {
+    const now = this.worldSettings(world);
+    const changes = WORLD_KEYS.filter((key) => wanted[key] !== undefined && wanted[key] !== now[key]).map((key) => [key, wanted[key]!] as const);
+    if (!changes.length) return [];
+    if (world === this.activeWorld()) this.changeProperties(Object.fromEntries(changes));
+    else this.storeSettings(world, { ...now, ...Object.fromEntries(changes) });
+    return changes.map(([key, value]) => `${key}=${value}`);
+  }
+
+  /** For a new world: one with its name may have been there before. */
+  forgetWorldSettings = (world: string) => this.storeSettings(world, null);
+
+  /** After a world got another name. */
+  moveWorldSettings(from: string, to: string) {
+    // The active world's are in server.properties.
+    this.storeSettings(to, to === this.activeWorld() ? null : this.storedSettings(from));
+    this.storeSettings(from, null);
   }
 
   // ---- For work on the worlds (see worlds.ts)
 
   /** Folder of the world a process has open, or null. */
   openWorld = () => (this.child ? this.applied?.get('level-name') || DEFAULT_WORLD : null);
-  activeWorld = () => this.properties().get('level-name') || DEFAULT_WORLD;
+  activeWorld = () => worldIn(this.properties());
 
   /** Keeps users from starting or stopping the server while `work` runs. One at a time: see WorldService. */
   async reserve<T>(work: () => Promise<T>): Promise<T> {
@@ -367,7 +427,10 @@ export class BedrockService {
 
   private applyLive() {
     const props = this.properties();
+    // Another world is chosen, but the server still runs the old one: that one's settings stay.
+    const otherWorld = this.openWorld() !== worldIn(props);
     for (const [key, command] of Object.entries(LIVE_SETTINGS)) {
+      if (otherWorld && key in WORLD_SETTINGS) continue;
       const value = props.get(key);
       if (value === undefined || value === this.applied?.get(key)) continue;
       this.send(command(value));
@@ -417,6 +480,23 @@ export class BedrockService {
     if (!this.child?.stdin || this.state !== 'running') throw conflict('The server is not running', 'not_running');
     // Two at a time would take each other's answers.
     return (this.askingRules ??= this.askRules().finally(() => (this.askingRules = undefined)));
+  }
+
+  /** Which game rules of the open world are to be changed. Refuses those the server does not have. */
+  async checkRules(wanted: Record<string, boolean | number>): Promise<[string, string][]> {
+    while (this.state === 'starting' && !this.closing) await sleep(50);
+    const now = await this.gameRules();
+    if (!now) throw conflict('The server did not tell its game rules', 'busy');
+    return Object.entries(wanted).flatMap(([rule, value]): [string, string][] => {
+      const current = Object.hasOwn(now, rule) ? now[rule]! : '';
+      if (!(typeof value === 'boolean' ? /^(true|false)$/ : /^-?\d+$/).test(current)) throw badRequest(`Unknown game rule ${rule}`);
+      return current === String(value) ? [] : [[rule, String(value)]];
+    });
+  }
+
+  setRules(rules: [string, string][]) {
+    if (rules.length && this.state !== 'running') throw conflict('The server is not running', 'not_running');
+    for (const [rule, value] of rules) this.send(`gamerule ${rule} ${value}`);
   }
 
   private async askRules() {

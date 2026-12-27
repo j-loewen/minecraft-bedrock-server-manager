@@ -34,7 +34,7 @@ describe('options in level.dat', () => {
   const on = (options: WorldOptionsDto) => options.experiments.filter((e) => e.on).map((e) => e.id);
 
   it('are read, and changed with a restart and a backup', async () => {
-    expect(await get()).toMatchObject({ inUse: true, rules: null, hardcore: false, spawn: { x: 0, y: null, z: 0 }, seed: '-4470602924717596816', version: '1.26.71.1' });
+    expect(await get()).toMatchObject({ inUse: true, rules: { pvp: true, spawnradius: 10, playerwaypoints: 'everyone' }, difficulty: 'easy', cheats: false, hardcore: false, spawn: { x: 0, y: null, z: 0 }, seed: '-4470602924717596816', version: '1.26.71.1' });
     const { startedAt } = app.bedrock.status();
     const saved = (await admin.patch(url(), { experiments: { gametest: true }, spawn: { x: 100, y: 70, z: -200 } })).json<WorldOptionsDto>();
     expect(on(saved)).toEqual(['gametest']);
@@ -84,5 +84,100 @@ describe('options in level.dat', () => {
       expect(fs.readFileSync(inWorld('Copy')).equals(damaged)).toBe(true);
     }
     expect((await admin.get(url('Nope'))).json().error).toBe('world_not_found');
+  });
+});
+
+describe('game rules of the world in use', () => {
+  it('are changed at once, without a restart or a backup', async () => {
+    const { startedAt } = app.bedrock.status();
+    const url = `${world(ACTIVE)}/options`;
+    const saved = await admin.patch(url, { rules: { pvp: false, spawnradius: 5, keepinventory: false } });
+    expect(saved.json()).toMatchObject({ rules: { pvp: false, spawnradius: 5 } });
+    expect(app.bedrock.status().startedAt).toBe(startedAt);
+    expect((await list()).backups).toEqual([]);
+    expect((await admin.get('/api/activity')).json().entries[0]).toMatchObject({ params: { changes: 'pvp=false, spawnradius=5' } });
+    // Refused before anything else is changed.
+    for (const rules of [{ nonsense: true }, { pvp: 1 }, { playerwaypoints: true }, { constructor: true }]) {
+      expect((await admin.patch(url, { rules, hardcore: true })).statusCode, JSON.stringify(rules)).toBe(400);
+    }
+    expect((await admin.get(url)).json()).toMatchObject({ hardcore: false });
+    await admin.post('/api/server/stop');
+    await waitForState(app, 'stopped');
+    // From the file again, which the fake server does not write.
+    expect((await admin.get(url)).json()).toMatchObject({ inUse: false, rules: { pvp: true } });
+  });
+});
+
+describe('difficulty and cheats', () => {
+  const settings = async (name: string) => {
+    const { difficulty, cheats } = (await admin.get(`${world(name)}/options`)).json<WorldOptionsDto>();
+    return [difficulty, cheats];
+  };
+  const set = (name: string, options: object) => admin.patch(`${world(name)}/options`, options);
+  const inFile = () => ['difficulty', 'allow-cheats'].map((key) => app.bedrock.properties().get(key));
+  const copy = (name: string) => admin.post(`${world(ACTIVE)}/duplicate`, { name });
+
+  it('come and go with the world', async () => {
+    await copy('Creative');
+    // A copy has those of the original.
+    expect(await settings('Creative')).toEqual(['easy', false]);
+    await set('Creative', { difficulty: 'peaceful', cheats: true });
+    expect(await settings('Creative')).toEqual(['peaceful', true]);
+    expect(inFile()).toEqual(['easy', 'false']);
+    const { startedAt } = app.bedrock.status();
+    await set(ACTIVE, { difficulty: 'hard' });
+    expect(app.bedrock.status().startedAt).toBe(startedAt);
+    expect(app.bedrock.status().restartNeeded).toBe(false);
+    expect(app.bedrock.logLines().some((l) => l.text === 'changesetting difficulty hard')).toBe(true);
+
+    await admin.post(`${world('Creative')}/activate`);
+    expect(inFile()).toEqual(['peaceful', 'true']);
+    expect(await settings(ACTIVE)).toEqual(['hard', false]);
+    // The Settings page changes those of the active world.
+    await admin.patch('/api/settings', { changes: { difficulty: 'normal' } });
+    await admin.post(`${world(ACTIVE)}/activate`);
+    expect(inFile()).toEqual(['hard', 'false']);
+    expect(await settings('Creative')).toEqual(['normal', true]);
+  });
+
+  it('do not reach the running world when another one is chosen in the settings', async () => {
+    await copy('Creative');
+    await set('Creative', { cheats: true });
+    await admin.patch('/api/settings', { changes: { 'level-name': 'Creative' } });
+    expect(inFile()).toEqual(['easy', 'true']);
+    expect(app.bedrock.status().restartNeeded).toBe(true);
+    expect(app.bedrock.logLines().some((l) => l.text.startsWith('changesetting'))).toBe(false);
+    await admin.patch('/api/settings', { changes: { 'level-name': ACTIVE } });
+    expect(inFile()).toEqual(['easy', 'false']);
+    expect(app.bedrock.status().restartNeeded).toBe(false);
+    // Changed together with the world: meant for that one.
+    await admin.patch('/api/settings', { changes: { 'level-name': 'Creative', difficulty: 'hard' } });
+    expect(inFile()).toEqual(['hard', 'true']);
+    expect(await settings(ACTIVE)).toEqual(['easy', false]);
+  });
+
+  it('follow a new name, and are not taken over by a new world', async () => {
+    await copy('Other');
+    await set('Other', { cheats: true });
+    await admin.post(`${world('Other')}/rename`, { name: 'Renamed' });
+    expect(await settings('Renamed')).toEqual(['easy', true]);
+    await set(ACTIVE, { difficulty: 'hard' });
+    await admin.post(`${world(ACTIVE)}/rename`, { name: 'Main' });
+    expect(await settings('Main')).toEqual(['hard', false]);
+    await admin.delete(world('Renamed'));
+    await admin.post('/api/worlds', { name: 'Renamed', seed: '' });
+    expect(inFile()).toEqual(['hard', 'false']);
+    expect((await set('Main', { difficulty: 'impossible' })).statusCode).toBe(400);
+  });
+
+  it('come back when the server can not start with the other world', async () => {
+    await copy('Broken');
+    await set('Broken', { cheats: true, difficulty: 'hard' });
+    fs.writeFileSync(path.join(config.serverDir, 'worlds', 'Broken', 'db', 'broken'), '');
+    expect((await admin.post(`${world('Broken')}/activate`)).json().error).toBe('world_start_failed');
+    await waitForState(app, 'running');
+    expect(app.bedrock.activeWorld()).toBe(ACTIVE);
+    expect(inFile()).toEqual(['easy', 'false']);
+    expect(await settings('Broken')).toEqual(['hard', true]);
   });
 });

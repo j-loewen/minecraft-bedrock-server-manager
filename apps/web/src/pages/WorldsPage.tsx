@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate } from '@tanstack/react-router';
-import { ActionIcon, Alert, Badge, Button, Card, FileButton, Group, Loader, Menu, Modal, NumberInput, Progress, Select, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core';
+import { Link, Navigate } from '@tanstack/react-router';
+import { ActionIcon, Alert, Anchor, Badge, Button, Card, FileButton, Group, Loader, Menu, Modal, NumberInput, Progress, Select, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core';
 import { IconAdjustments, IconArchive, IconCopy, IconDots, IconDownload, IconHistory, IconPencil, IconPlus, IconReplace, IconTrash, IconUpload, IconWorld } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import type { BackupDto, ServerStatus, WorldDto, WorldsDto } from '@bedrock/shared';
@@ -8,7 +8,6 @@ import { errorMessage } from '../api';
 import { useCan } from '../auth';
 import { backupUrl, useBackupSettings, useCreateWorld, useDeleteBackup, useDeleteWorld, useRestoreBackup, useServer, useUploadWorld, useWorldAction, useWorlds, worldUrl } from '../data';
 import { ask, restartNote } from '../components/RestartNotice';
-import { WorldOptions } from '../components/WorldOptions';
 import { dateTime, fileSize } from '../lib/format';
 import { notifyOk } from '../lib/notify';
 
@@ -21,7 +20,7 @@ export function WorldsPage() {
   const worlds = useWorlds();
   const upload = useUploadWorld();
   const [progress, setProgress] = useState(0);
-  const [dialog, setDialog] = useState<{ kind: 'create' } | { kind: 'rename' | 'duplicate' | 'options'; world: string } | null>(null);
+  const [dialog, setDialog] = useState<{ kind: 'create' } | { kind: 'rename' | 'duplicate'; world: string } | null>(null);
   if (!can('worlds') || server?.state === 'not_installed') return <Navigate to="/" />;
   if (worlds.isError) return <Alert color="red">{errorMessage(worlds.error)}</Alert>;
   if (!worlds.data) return <Loader />;
@@ -37,7 +36,7 @@ export function WorldsPage() {
     );
   };
   const percent = Math.floor(progress * 100);
-  const title = dialog?.kind === 'rename' ? t('worlds.renameTitle', { name: dialog.world }) : dialog?.kind === 'duplicate' ? t('worlds.duplicateTitle', { name: dialog.world }) : dialog?.kind === 'options' ? t('options.title', { name: dialog.world }) : t('worlds.new');
+  const title = dialog?.kind === 'rename' ? t('worlds.renameTitle', { name: dialog.world }) : dialog?.kind === 'duplicate' ? t('worlds.duplicateTitle', { name: dialog.world }) : t('worlds.new');
 
   return (
     <Stack maw={1000}>
@@ -63,8 +62,7 @@ export function WorldsPage() {
         <WorldCard key={world.name} world={world} server={server} onReplace={(file) => send(file, world)} onName={(kind) => setDialog({ kind, world: world.name })} />
       ))}
       <Backups data={data} server={server} />
-      <Modal opened={dialog !== null} onClose={() => setDialog(null)} title={title} size={dialog?.kind === 'options' ? 'lg' : 'md'}>
-        {dialog?.kind === 'options' && <WorldOptions world={dialog.world} server={server} onDone={() => setDialog(null)} />}
+      <Modal opened={dialog !== null} onClose={() => setDialog(null)} title={title}>
         {dialog?.kind === 'create' && <CreateForm note={restartNote(server)} onDone={() => setDialog(null)} />}
         {(dialog?.kind === 'rename' || dialog?.kind === 'duplicate') && (
           <NameForm
@@ -83,7 +81,7 @@ interface WorldCardProps {
   world: WorldDto;
   server: ServerStatus | undefined;
   onReplace: (file: File | null) => void;
-  onName: (kind: 'rename' | 'duplicate' | 'options') => void;
+  onName: (kind: 'rename' | 'duplicate') => void;
 }
 
 function WorldCard({ world, server, onReplace, onName }: WorldCardProps) {
@@ -99,7 +97,11 @@ function WorldCard({ world, server, onReplace, onName }: WorldCardProps) {
           <IconWorld size={24} stroke={1.5} style={{ flexShrink: 0 }} />
           <div style={{ minWidth: 0 }}>
             <Group gap="xs">
-              <Text fw={600} style={{ overflowWrap: 'anywhere' }}>{name}</Text>
+              {there ? (
+                <Anchor renderRoot={(props) => <Link {...props} to="/worlds/$name" params={{ name }} />} c="inherit" fw={600} style={{ overflowWrap: 'anywhere' }}>{name}</Anchor>
+              ) : (
+                <Text fw={600} style={{ overflowWrap: 'anywhere' }}>{name}</Text>
+              )}
               {active && <Badge size="sm" color="green" variant="light">{t('worlds.active')}</Badge>}
             </Group>
             <Text size="sm" c="dimmed">
@@ -126,7 +128,7 @@ function WorldCard({ world, server, onReplace, onName }: WorldCardProps) {
                     <ActionIcon variant="default" size="lg" aria-label={t('worlds.actionsFor', { name })} loading={action.isPending || remove.isPending}><IconDots size={16} /></ActionIcon>
                   </Menu.Target>
                   <Menu.Dropdown>
-                    <Menu.Item leftSection={<IconAdjustments size={16} />} onClick={() => onName('options')}>{t('options.menu')}</Menu.Item>
+                    <Menu.Item renderRoot={(props) => <Link {...props} to="/worlds/$name" params={{ name }} />} leftSection={<IconAdjustments size={16} />}>{t('options.menu')}</Menu.Item>
                     <Menu.Item leftSection={<IconArchive size={16} />} onClick={() => action.mutate({ world: name, action: 'backup' }, { onSuccess: () => notifyOk(t('worlds.backupMade')) })}>
                       {t('worlds.backupNow')}
                     </Menu.Item>

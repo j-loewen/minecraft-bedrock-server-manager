@@ -152,8 +152,19 @@ export const useActivity = () =>
 export const useQuickActions = (enabled: boolean) =>
   useQuery({ queryKey: keys.quick, queryFn: () => api<QuickActionsDto>('/api/console/quick'), enabled, staleTime: 0 });
 
-/** Read when the form opens; not refreshed under someone's hands. */
+/** Refreshed with the worlds; the page keeps edits apart from it. */
 export const useWorldOptions = (world: string) =>
-  useQuery({ queryKey: [...keys.worldOptions, world], queryFn: () => api<WorldOptionsDto>(`${worldUrl(world)}/options`), staleTime: Infinity, gcTime: 0, refetchOnWindowFocus: false });
-export const useSaveWorldOptions = () =>
-  useWorldWork(({ world, ...changes }: WorldOptionsInput & { world: string }) => api<WorldOptionsDto>(`${worldUrl(world)}/options`, 'PATCH', changes));
+  useQuery({ queryKey: [...keys.worldOptions, world], queryFn: () => api<WorldOptionsDto>(`${worldUrl(world)}/options`), gcTime: 0 });
+export function useSaveWorldOptions() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ world, ...changes }: WorldOptionsInput & { world: string }) => api<WorldOptionsDto>(`${worldUrl(world)}/options`, 'PATCH', changes),
+    onSuccess: (data, { world }) => {
+      // An answer from before the change must not come after it.
+      void qc.cancelQueries({ queryKey: keys.worldOptions });
+      qc.setQueryData([...keys.worldOptions, world], data);
+    },
+    onError: notifyError,
+    onSettled: () => void qc.invalidateQueries({ queryKey: keys.worlds }),
+  });
+}

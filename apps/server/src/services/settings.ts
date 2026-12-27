@@ -3,6 +3,9 @@ import type { BackupSettings, RestartSchedule, UpdateSettings } from '@bedrock/s
 import type { Db } from '../db';
 import { settings } from '../db/schema';
 
+/** Settings in server.properties that belong to a world (WORLD_SETTINGS in service.ts). */
+export type WorldSettings = Partial<Record<'difficulty' | 'allow-cheats', string>>;
+
 interface AppSettings {
   /** Anyone may create an account (undefined: as ALLOW_REGISTRATION says). */
   registrationOpen: boolean;
@@ -10,6 +13,8 @@ interface AppSettings {
   eulaAccepted: boolean;
   /** The Minecraft server should be running: false after someone stopped it, also across restarts of the container. */
   shouldRun: boolean;
+  /** Of worlds that are not active, by name. Those of the active one are in server.properties. */
+  worldSettings: Record<string, WorldSettings>;
   backups: BackupSettings;
   updates: UpdateSettings;
   restartSchedule: RestartSchedule;

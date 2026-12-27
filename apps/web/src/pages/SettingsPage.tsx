@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import { Navigate, useBlocker } from '@tanstack/react-router';
 import { ActionIcon, Badge, Button, Card, Code, Group, Loader, SegmentedControl, Select, Spoiler, Stack, Switch, Tabs, Text, Textarea, TextInput, Title, Tooltip } from '@mantine/core';
 import { IconRestore, IconSearch } from '@tabler/icons-react';
@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { SETTING_GROUPS, settingValueOk, type SettingDto, type SettingGroup, type SettingsDto } from '@bedrock/shared';
 import { useCan } from '../auth';
 import { RestartNotice } from '../components/RestartNotice';
+import { SaveBar } from '../components/SaveBar';
 import { useSaveSettings, useSaveSettingsFile, useServer, useSettings } from '../data';
 import { notifyOk } from '../lib/notify';
 
@@ -34,15 +35,6 @@ export function SettingsPage() {
       <RestartNotice />
       {view === 'form' ? <SettingsForm data={data} onDirty={setDirty} /> : <SettingsFile data={data} onDirty={setDirty} />}
     </Stack>
-  );
-}
-
-/** Stays in view at the bottom while there is something to save. */
-function SaveBar({ children }: { children: ReactNode }) {
-  return (
-    <Card withBorder shadow="md" p="sm" style={{ position: 'sticky', bottom: 0, zIndex: 2 }}>
-      <Group justify="space-between">{children}</Group>
-    </Card>
   );
 }
 

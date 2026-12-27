@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Alert, Button, Drawer, Group, Loader, NumberInput, SegmentedControl, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { IconSend } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
+import { DIFFICULTIES } from '@bedrock/shared';
 import { errorMessage } from '../api';
 import { useCan } from '../auth';
 import { useCommand, useQuickActions, useSaveSettings, useSettings } from '../data';
@@ -9,7 +10,6 @@ import { ask } from './RestartNotice';
 
 const TIMES = ['day', 'noon', 'night', 'midnight'] as const;
 const WEATHERS = ['clear', 'rain', 'thunder'] as const;
-const DIFFICULTIES = ['peaceful', 'easy', 'normal', 'hard'];
 
 /** Common commands as buttons, next to the log that shows what the server answers. */
 export function QuickActions({ opened, onClose }: { opened: boolean; onClose: () => void }) {
@@ -66,7 +66,7 @@ function Actions() {
         <div>
           <Text size="sm" fw={500} mb={4}>{t('quick.difficulty')}</Text>
           {/* Saved as a setting, which a running server takes over at once. */}
-          <SegmentedControl fullWidth size="xs" data={DIFFICULTIES} value={difficulty} disabled={save.isPending} onChange={(value) => save.mutate({ changes: { difficulty: value } })} />
+          <SegmentedControl fullWidth size="xs" data={[...DIFFICULTIES]} value={difficulty} disabled={save.isPending} onChange={(value) => save.mutate({ changes: { difficulty: value } })} />
         </div>
       )}
       <div>

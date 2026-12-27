@@ -94,7 +94,7 @@ export function AppLayout() {
       <AppShell.Navbar>
         <div className="app-panel app-sidebar">
           {links.filter((l) => l.show).map(({ to, label, icon: Icon }) => (
-            <NavLink key={to} component={Link} to={to} label={label} leftSection={<Icon size={18} />} active={pathname === to} onClick={close} />
+            <NavLink key={to} component={Link} to={to} label={label} leftSection={<Icon size={18} />} active={pathname === to || (to !== '/' && pathname.startsWith(`${to}/`))} onClick={close} />
           ))}
         </div>
       </AppShell.Navbar>
