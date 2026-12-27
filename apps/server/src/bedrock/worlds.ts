@@ -5,7 +5,7 @@ import type { Readable } from 'node:stream';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { FastifyBaseLogger } from 'fastify';
-import { BACKUP_KINDS, DEFAULT_BACKUP_SETTINGS, worldNameSchema, type BackupDto, type BackupKind, type BackupSettings, type WorldOptionsDto, type WorldOptionsInput, type WorldsDto } from '@bedrock/shared';
+import { BACKUP_KINDS, DEFAULT_BACKUP_SETTINGS, GAME_MODES, NO_ACHIEVEMENTS, worldNameSchema, type BackupDto, type BackupKind, type BackupSettings, type NoAchievements, type WorldDto, type WorldOptionsDto, type WorldOptionsInput, type WorldsDto } from '@bedrock/shared';
 import type { AppConfig } from '../config';
 import type { Db } from '../db';
 import { badRequest, conflict, HttpError, notFound } from '../lib/errors';
@@ -15,7 +15,7 @@ import type { LiveHub } from '../live/hub';
 import { seenPlayers } from '../services/seen-players';
 import type { ActivityLog } from '../services/activity';
 import { getSetting, setSetting } from '../services/settings';
-import { changeLevel, describeLevel, levelFile, readLevel, serializeLevel } from './level-dat';
+import { changeLevel, describeLevel, levelFile, readLevel, serializeLevel, summarizeLevel } from './level-dat';
 import type { BedrockService, SavedFile } from './service';
 
 const EXTENSION = '.mcworld';
@@ -23,6 +23,8 @@ const EXTENSION = '.mcworld';
 const BACKUP_NAME = new RegExp(`^(.+)\\.(\\d{4}-\\d\\d-\\d\\dT\\d{6}Z)\\.(${BACKUP_KINDS.join('|')})\\${EXTENSION}$`);
 const PARTIAL = '.partial-';
 const CHECK_EVERY_MS = 5 * 60_000;
+
+const NOTHING_KNOWN = { gameMode: null, difficulty: null, noAchievements: null };
 
 const rm = (target: string) => fs.promises.rm(target, { recursive: true, force: true, maxRetries: 5 });
 const exists = (target: string) => fs.existsSync(target);
@@ -129,15 +131,31 @@ export class WorldService {
     const worlds = await Promise.all(
       names.map(async (name) => {
         const dir = this.dirOf(name);
-        if (!exists(dir)) return { name, active: true, size: null, modified: null };
+        if (!exists(dir)) return { name, active: true, size: null, modified: null, ...NOTHING_KNOWN };
         const files = await filesIn(dir);
         const modified = fs.statSync(path.join(dir, 'level.dat'), { throwIfNoEntry: false })?.mtime.toISOString() ?? null;
-        return { name, active: name === active, size: files.reduce((sum, f) => sum + f.length, 0), modified };
+        return { name, active: name === active, size: files.reduce((sum, f) => sum + f.length, 0), modified, ...this.summary(name) };
       }),
     );
     worlds.sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
     const { bavail, bsize } = await fs.promises.statfs(this.config.dataDir);
     return { worlds, backups: this.backups(), settings: this.settings(), busy: this.running > 0, free: bavail * bsize };
+  }
+
+  private summary(world: string): Pick<WorldDto, 'gameMode' | 'difficulty' | 'noAchievements'> {
+    const { difficulty = null, 'allow-cheats': cheats } = this.bedrock.worldSettings(world);
+    try {
+      const level = summarizeLevel(readLevel(this.dirOf(world)));
+      const props = this.bedrock.properties();
+      // Otherwise the server keeps to the mode the world was made with.
+      const forced = world === this.bedrock.activeWorld() && props.get('force-gamemode') === 'true' ? GAME_MODES.find((mode) => mode === props.get('gamemode')) : undefined;
+      const gameMode = forced ?? level.gameMode;
+      const reasons: Record<NoAchievements, boolean> = { locked: level.locked, creative: gameMode === 'creative', cheats: cheats === 'true', experiments: level.experiments };
+      return { gameMode, difficulty, noAchievements: NO_ACHIEVEMENTS.filter((reason) => reasons[reason]) };
+    } catch {
+      // A damaged file: the other worlds are shown all the same.
+      return { ...NOTHING_KNOWN, difficulty };
+    }
   }
 
   // ---- Doing things in turn

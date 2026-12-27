@@ -181,3 +181,40 @@ describe('difficulty and cheats', () => {
     expect(await settings('Broken')).toEqual(['hard', true]);
   });
 });
+
+describe('the list of worlds', () => {
+  const facts = async (name = ACTIVE) => {
+    const { gameMode, difficulty, noAchievements } = (await list()).worlds.find((w) => w.name === name)!;
+    return { gameMode, difficulty, noAchievements };
+  };
+
+  it('tells game mode, difficulty and why there are no achievements', async () => {
+    await admin.post(`${world(ACTIVE)}/duplicate`, { name: 'Copy' });
+    expect(await facts()).toEqual({ gameMode: 'survival', difficulty: 'easy', noAchievements: [] });
+    // Creative counts for the active world only, and only when it is forced.
+    await admin.patch('/api/settings', { changes: { gamemode: 'creative' } });
+    expect(await facts()).toMatchObject({ gameMode: 'survival', noAchievements: [] });
+    await admin.patch('/api/settings', { changes: { 'force-gamemode': 'true' } });
+    expect(await facts()).toMatchObject({ gameMode: 'creative', noAchievements: ['creative'] });
+
+    expect(await facts('Copy')).toEqual({ gameMode: 'survival', difficulty: 'easy', noAchievements: [] });
+    await admin.patch(`${world('Copy')}/options`, { cheats: true, difficulty: 'hard', experiments: { gametest: true } });
+    expect(await facts('Copy')).toEqual({ gameMode: 'survival', difficulty: 'hard', noAchievements: ['cheats', 'experiments'] });
+    const level = parseLevel(fs.readFileSync(inWorld('Copy')));
+    level.root.entries.set('hasBeenLoadedInCreative', { type: 'byte', value: 1 });
+    fs.writeFileSync(inWorld('Copy'), serializeLevel(level));
+    // Switched off again: an experiment still counts, and what Minecraft noted.
+    await admin.patch(`${world('Copy')}/options`, { cheats: false, experiments: { gametest: false } });
+    expect((await facts('Copy')).noAchievements).toEqual(['locked', 'experiments']);
+
+    fs.writeFileSync(inWorld('Copy'), 'damaged');
+    expect(await facts('Copy')).toEqual({ gameMode: null, difficulty: 'hard', noAchievements: null });
+  });
+
+  it('counts the players on the allowlist', async () => {
+    const count = () => app.bedrock.status().allowListCount;
+    expect(count()).toBe(0);
+    await admin.post('/api/players/allowlist', { name: 'Steve', ignoresPlayerLimit: false });
+    expect(count()).toBe(1);
+  });
+});

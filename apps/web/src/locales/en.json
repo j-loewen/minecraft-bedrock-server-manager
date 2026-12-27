@@ -395,6 +395,28 @@
     "uploaded": "The world {{name}} was uploaded",
     "active": "In use",
     "notCreated": "Is created when the server starts",
+    "onlineAllowed": "{{online}} online · {{allowed}} on the allowlist",
+    "onlineMax": "{{online}} of {{max}} online",
+    "modes": {
+      "survival": "Survival",
+      "creative": "Creative",
+      "adventure": "Adventure",
+      "spectator": "Spectator"
+    },
+    "difficulties": {
+      "peaceful": "Peaceful",
+      "easy": "Easy",
+      "normal": "Normal",
+      "hard": "Hard"
+    },
+    "achievementsOn": "Achievements on",
+    "achievementsOff": "Achievements off",
+    "noAchievements": {
+      "locked": "Minecraft has switched them off for this world for good.",
+      "creative": "The game mode is creative.",
+      "cheats": "Cheats are on.",
+      "experiments": "It has or had experiments."
+    },
     "saved": "Saved {{date}}",
     "busy": "A world is being changed or backed up…",
     "use": "Use this world",

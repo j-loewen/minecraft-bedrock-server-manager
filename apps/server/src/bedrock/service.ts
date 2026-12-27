@@ -12,6 +12,7 @@ import type { LiveHub } from '../live/hub';
 import type { ActivityLog } from '../services/activity';
 import { recordJoin, recordLeave } from '../services/seen-players';
 import { getSetting, setSetting, type WorldSettings } from '../services/settings';
+import { readAllowlist } from './access-files';
 import { DEFAULT_PROPERTIES, install, installedVersion, latestRelease } from './installer';
 import { logEvent, parseLine, parseRules } from './log-parser';
 import { connectionReport, tcpPortInUse } from './network-check';
@@ -121,6 +122,7 @@ export class BedrockService {
       port: Number(props.get('server-port')) || 19132,
       maxPlayers: Number(props.get('max-players')) || 10,
       allowList: props.get('allow-list') !== 'false',
+      allowListCount: this.allowListCount(),
       players: [...this.players.values()],
       startedAt: this.startedAt?.toISOString() ?? null,
       progress: this.progress,
@@ -142,15 +144,18 @@ export class BedrockService {
     return changed.some((key) => (applied.get(key) ?? defaults.get(key)) !== (now.get(key) ?? defaults.get(key)));
   }
 
-  connection(): ConnectionReport {
-    const props = this.properties();
-    let allowed: unknown = [];
+  private allowListCount(): number {
     try {
-      allowed = JSON.parse(readText(path.join(this.config.serverDir, 'allowlist.json')) ?? '[]');
+      return readAllowlist(this.config.serverDir).length;
     } catch {
       // Damaged: nobody is on it as far as Minecraft is concerned.
+      return 0;
     }
-    const { port, allowList } = this.status();
+  }
+
+  connection(): ConnectionReport {
+    const props = this.properties();
+    const { port, allowList, allowListCount } = this.status();
     return connectionReport({
       running: this.state === 'running',
       pid: this.child?.pid,
@@ -158,7 +163,7 @@ export class BedrockService {
       udpPorts: props.get('server-udp-ports') ?? '',
       lanVisible: props.get('enable-lan-visibility') !== 'false',
       allowList,
-      allowListCount: Array.isArray(allowed) ? allowed.length : 0,
+      allowListCount,
     });
   }
 
@@ -539,6 +544,7 @@ export class BedrockService {
   /** Makes a running server read a file again that the app changed. */
   reload(what: 'allowlist' | 'permission') {
     if (this.state === 'running') this.send(`${what} reload`);
+    this.publish();
   }
 
   /** For the end of the app: saves and stops the server; it starts again with the app. */

@@ -43,6 +43,16 @@ export const backupSettingsSchema = z.object({
 export type BackupSettings = z.infer<typeof backupSettingsSchema>;
 export const DEFAULT_BACKUP_SETTINGS: BackupSettings = { everyHours: 24, keep: 7 };
 
+export const GAME_MODES = ['survival', 'creative', 'adventure', 'spectator'] as const;
+export type GameMode = (typeof GAME_MODES)[number];
+
+/**
+ * Why a world gives no achievements. locked: Minecraft says so in level.dat, for good. The others
+ * lead to that, but Minecraft only notes it when it loads or saves the world.
+ */
+export const NO_ACHIEVEMENTS = ['locked', 'creative', 'cheats', 'experiments'] as const;
+export type NoAchievements = (typeof NO_ACHIEVEMENTS)[number];
+
 export interface WorldDto {
   name: string;
   /** The world the server uses. */
@@ -51,6 +61,12 @@ export interface WorldDto {
   size: number | null;
   /** When it was last saved. */
   modified: string | null;
+  /** null: not known. */
+  gameMode: GameMode | null;
+  /** null: never set for this world. */
+  difficulty: string | null;
+  /** Empty: it gives achievements; null: not known. */
+  noAchievements: NoAchievements[] | null;
 }
 
 export interface BackupDto {

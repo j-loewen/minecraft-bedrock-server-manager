@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { EXPERIMENTS, GAME_RULES, type WorldOptionsDto, type WorldOptionsInput } from '@bedrock/shared';
+import { EXPERIMENTS, GAME_RULES, type GameMode, type WorldOptionsDto, type WorldOptionsInput } from '@bedrock/shared';
 import { badRequest, conflict } from '../lib/errors';
 import { readNbt, writeNbt, type Compound } from '../lib/nbt';
 
@@ -69,6 +69,21 @@ export function describeLevel(level: Level): Omit<WorldOptionsDto, 'inUse' | 'di
     // As text: seeds are larger than JavaScript's exact numbers.
     seed: seed?.type === 'raw' && seed.id === 4 ? seed.bytes.readBigInt64LE().toString() : null,
     version: version?.type === 'list' ? version.items.slice(0, 4).map((t) => (t.type === 'int' ? t.value : '?')).join('.') : null,
+  };
+}
+
+/** GameType → game mode. */
+const MODES: Record<number, GameMode> = { 0: 'survival', 1: 'creative', 2: 'adventure', 6: 'spectator' };
+
+/** What the list of worlds shows. */
+export function summarizeLevel(level: Level): { gameMode: GameMode | null; locked: boolean; experiments: boolean } {
+  const { root } = level;
+  const ids = [...(experimentsOf(level)?.entries.keys() ?? [])].filter((id) => !FLAGS.has(id));
+  return {
+    gameMode: MODES[number(root, 'GameType') ?? -1] ?? null,
+    // Minecraft sets it whenever achievements are gone for good, not only for creative.
+    locked: Boolean(number(root, 'hasBeenLoadedInCreative')),
+    experiments: experimentOn(level, 'experiments_ever_used') || ids.some((id) => experimentOn(level, id)),
   };
 }
 

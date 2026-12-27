@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate } from '@tanstack/react-router';
 import { ActionIcon, Alert, Anchor, Badge, Button, Card, FileButton, Group, Loader, Menu, Modal, NumberInput, Progress, Select, Stack, Table, Text, TextInput, Title, Tooltip } from '@mantine/core';
-import { IconAdjustments, IconArchive, IconCopy, IconDots, IconDownload, IconHistory, IconPencil, IconPlus, IconReplace, IconTrash, IconUpload, IconWorld } from '@tabler/icons-react';
+import { IconAdjustments, IconArchive, IconCopy, IconDots, IconDownload, IconHistory, IconPencil, IconPlus, IconReplace, IconTrash, IconTrophy, IconUpload, IconUsers, IconWorld } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
-import type { BackupDto, ServerStatus, WorldDto, WorldsDto } from '@bedrock/shared';
+import { DIFFICULTIES, type BackupDto, type ServerStatus, type WorldDto, type WorldsDto } from '@bedrock/shared';
 import { errorMessage } from '../api';
 import { useCan } from '../auth';
 import { backupUrl, useBackupSettings, useCreateWorld, useDeleteBackup, useDeleteWorld, useRestoreBackup, useServer, useUploadWorld, useWorldAction, useWorlds, worldUrl } from '../data';
@@ -152,7 +152,34 @@ function WorldCard({ world, server, onReplace, onName }: WorldCardProps) {
           )}
         </Group>
       </Group>
+      <Facts world={world} server={server} />
     </Card>
+  );
+}
+
+/** What kind of world it is, and who is there. */
+function Facts({ world: { active, gameMode, difficulty, noAchievements }, server }: { world: WorldDto; server: ServerStatus | undefined }) {
+  const { t } = useTranslation();
+  const look = { size: 'sm', variant: 'light', color: 'gray', tt: 'none' } as const;
+  const online = server?.players.length ?? 0;
+  const known = DIFFICULTIES.find((d) => d === difficulty);
+  return (
+    <Group gap={6} mt="xs" pl={36}>
+      {active && server && (
+        <Badge {...look} color={online ? 'green' : 'gray'} leftSection={<IconUsers size={12} />}>
+          {server.allowList ? t('worlds.onlineAllowed', { online, allowed: server.allowListCount }) : t('worlds.onlineMax', { online, max: server.maxPlayers })}
+        </Badge>
+      )}
+      {gameMode && <Badge {...look}>{t(`worlds.modes.${gameMode}`)}</Badge>}
+      {known && <Badge {...look}>{t(`worlds.difficulties.${known}`)}</Badge>}
+      {noAchievements && (
+        <Tooltip multiline maw={320} events={{ hover: true, focus: true, touch: true }} disabled={!noAchievements.length} label={noAchievements.map((reason) => t(`worlds.noAchievements.${reason}`)).join(' ')}>
+          <Badge {...look} color={noAchievements.length ? 'orange' : 'green'} leftSection={<IconTrophy size={12} />} tabIndex={noAchievements.length ? 0 : undefined}>
+            {t(noAchievements.length ? 'worlds.achievementsOff' : 'worlds.achievementsOn')}
+          </Badge>
+        </Tooltip>
+      )}
+    </Group>
   );
 }
 

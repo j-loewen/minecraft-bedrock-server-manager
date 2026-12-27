@@ -21,6 +21,8 @@ export interface ServerStatus {
   maxPlayers: number;
   /** Only players on the allowlist may join. */
   allowList: boolean;
+  /** How many are on it, also while it is off. */
+  allowListCount: number;
   players: OnlinePlayer[];
   /** When the running server was started. */
   startedAt: string | null;
