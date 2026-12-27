@@ -63,7 +63,7 @@ Backups do not stop the server. By default one is made every day if someone has 
 
 ## Add-ons
 
-The Add-ons page takes `.mcaddon`, `.mcpack` and `.zip` files with behavior and resource packs, and switches them on per world. Downloaded worlds and backups contain the list of packs a world uses, but not the packs themselves. Only install add-ons you trust.
+The Add-ons page has the behavior and resource packs on the server, for all worlds. It takes `.mcaddon`, `.mcpack` and `.zip` files, and can remember the web page of each pack, to look for updates there. The Add-ons tab in a world's options switches packs on for that world and sets their order; uploading there does both. Downloaded worlds and backups contain the list of packs a world uses, but not the packs themselves. Only install add-ons you trust.
 
 ## Updates
 

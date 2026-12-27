@@ -1,164 +1,122 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link, Navigate } from '@tanstack/react-router';
-import { ActionIcon, Alert, Anchor, Avatar, Badge, Button, Card, Checkbox, FileButton, Group, Loader, Progress, Select, SimpleGrid, Stack, Switch, Text, Textarea, Title, Tooltip } from '@mantine/core';
-import { IconArrowDown, IconArrowUp, IconPuzzle, IconTrash, IconUpload } from '@tabler/icons-react';
+import { ActionIcon, Alert, Anchor, Button, Card, Checkbox, Group, Loader, Modal, SimpleGrid, Stack, Text, Textarea, TextInput, Title, Tooltip } from '@mantine/core';
+import { IconExternalLink, IconLink, IconTrash } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
-import { PACK_TYPES, SCRIPT_MODULES, type AddonsDto, type PackDto, type PackType, type WorldPacksDto } from '@bedrock/shared';
+import { PACK_TYPES, SCRIPT_MODULES, type AddonsDto, type PackDto } from '@bedrock/shared';
 import { errorMessage } from '../api';
 import { useCan } from '../auth';
+import { AddonUpload } from '../components/AddonUpload';
+import { PackInfo } from '../components/PackInfo';
 import { ask, restartNote, RestartNotice } from '../components/RestartNotice';
-import { packUrl, useAddons, useDeletePack, useScriptConfig, useServer, useUploadAddon, useWorldPacks } from '../data';
-import { fileSize } from '../lib/format';
+import { useAddons, useDeletePack, usePackLink, useScriptConfig, useServer } from '../data';
 import { notifyOk } from '../lib/notify';
 
+/** The packs on the server, for all worlds. Which of them a world uses is in its options. */
 export function AddonsPage() {
   const { t } = useTranslation();
   const can = useCan();
   const { data: server } = useServer();
   const addons = useAddons();
-  const upload = useUploadAddon();
-  const [progress, setProgress] = useState(0);
-  const [chosen, setChosen] = useState<string | null>(null);
   if (!can('worlds') || server?.state === 'not_installed') return <Navigate to="/" />;
   if (addons.isError) return <Alert color="red">{errorMessage(addons.error)}</Alert>;
   if (!addons.data) return <Loader />;
   const { data } = addons;
-  const world = data.worlds.find((w) => w.world === chosen) ?? data.worlds.find((w) => w.active) ?? data.worlds[0];
-  const percent = Math.floor(progress * 100);
-
-  const send = (file: File | null) => {
-    if (!file || !world) return;
-    setProgress(0);
-    upload.mutate({ file, world: world.world, onProgress: setProgress }, { onSuccess: ({ names }) => notifyOk(t('addons.uploaded', { names: names.join(', ') })) });
-  };
-
+  // Packs that are part of a world are shown there.
+  const installed = data.packs.filter((p) => p.world === null);
   return (
     <Stack maw={1000}>
-      <Group justify="space-between">
-        <Title order={2}>{t('nav.addons')}</Title>
-        <FileButton accept=".mcaddon,.mcpack,.zip" onChange={send}>
-          {(props) => <Button {...props} leftSection={<IconUpload size={16} />} disabled={!world} loading={upload.isPending}>{t('addons.upload')}</Button>}
-        </FileButton>
-      </Group>
+      <Title order={2}>{t('nav.addons')}</Title>
       <RestartNotice />
-      {upload.isPending && (
-        <div>
-          <Text size="sm" mb={4}>{percent < 100 ? t('addons.uploading', { percent }) : t('addons.installing')}</Text>
-          <Progress value={percent} animated striped={percent === 100} aria-label={t('addons.upload')} />
-        </div>
-      )}
-      {world && (
-        <Select
-          label={t('addons.world')}
-          description={t('addons.hint')}
-          inputWrapperOrder={['label', 'input', 'description']}
-          allowDeselect={false}
-          maw={400}
-          data={data.worlds.map((w) => ({ value: w.world, label: w.active ? t('addons.activeWorld', { name: w.world }) : w.world }))}
-          value={world.world}
-          onChange={setChosen}
-        />
-      )}
-      {world && PACK_TYPES.map((type) => <Packs key={type} type={type} data={data} world={world} />)}
-      <Text size="sm" c="dimmed">{t('addons.experiments')} <Anchor component={Link} to="/worlds" size="sm">{t('addons.toWorlds')}</Anchor></Text>
+      <AddonUpload />
+      {installed.length === 0 && <Card withBorder><Text size="sm">{t('addons.none')}</Text></Card>}
+      {PACK_TYPES.map((type) => {
+        const packs = installed.filter((p) => p.type === type);
+        return packs.length > 0 && (
+          <Card key={type} withBorder>
+            <Title order={3} size="h4" mb="md">{t(`addons.${type}`)}</Title>
+            <Stack gap="md">{packs.map((pack) => <PackRow key={pack.id} pack={pack} data={data} />)}</Stack>
+          </Card>
+        );
+      })}
       <Scripts data={data} />
     </Stack>
   );
 }
 
-function Packs({ type, data, world }: { type: PackType; data: AddonsDto; world: WorldPacksDto }) {
-  const { t } = useTranslation();
-  const save = useWorldPacks();
-  const ids = world[type];
-  const packs = data.packs.filter((p) => p.type === type && (p.world === null || p.world === world.world));
-  // The world's own copy goes first if a pack is there twice.
-  const byId = (id: string) => packs.find((p) => p.id === id && p.world) ?? packs.find((p) => p.id === id);
-  const off = packs.filter((p, i) => !ids.includes(p.id) && packs.findIndex((q) => q.id === p.id) === i);
-  const change = (next: string[]) => save.mutate({ world: world.world, behavior: world.behavior, resource: world.resource, [type]: next });
-  const move = (i: number, by: number) => {
-    const next = [...ids];
-    [next[i], next[i + by]] = [next[i + by]!, next[i]!];
-    change(next);
-  };
-  return (
-    <Card withBorder>
-      <Title order={3} size="h4">{t(`addons.${type}`)}</Title>
-      <Text size="sm" c="dimmed" mb="md">{t(`addons.${type}Hint`)}</Text>
-      {ids.length + off.length === 0 && <Text size="sm">{t('addons.none')}</Text>}
-      <Stack gap="md">
-        {ids.map((id, i) => {
-          const pack = byId(id);
-          const name = pack?.name ?? id;
-          return (
-            <PackRow key={id} id={id} pack={pack} data={data} world={world} busy={save.isPending} on onToggle={() => change(ids.filter((x) => x !== id))}>
-              <ActionIcon variant="subtle" color="gray" disabled={i === 0 || save.isPending} aria-label={t('addons.up', { name })} onClick={() => move(i, -1)}><IconArrowUp size={16} /></ActionIcon>
-              <ActionIcon variant="subtle" color="gray" disabled={i === ids.length - 1 || save.isPending} aria-label={t('addons.down', { name })} onClick={() => move(i, 1)}><IconArrowDown size={16} /></ActionIcon>
-            </PackRow>
-          );
-        })}
-        {off.map((pack) => <PackRow key={pack.id} id={pack.id} pack={pack} data={data} world={world} busy={save.isPending} on={false} onToggle={() => change([pack.id, ...ids])} />)}
-      </Stack>
-    </Card>
-  );
-}
-
-interface PackRowProps {
-  id: string;
-  /** undefined: the world lists it, but it is not there. */
-  pack: PackDto | undefined;
-  data: AddonsDto;
-  world: WorldPacksDto;
-  on: boolean;
-  busy: boolean;
-  onToggle: () => void;
-  children?: ReactNode;
-}
-
-function PackRow({ id, pack, data, world, on, busy, onToggle, children }: PackRowProps) {
+function PackRow({ pack, data }: { pack: PackDto; data: AddonsDto }) {
   const { t } = useTranslation();
   const { data: server } = useServer();
   const remove = useDeletePack();
-  const name = pack?.name ?? id;
-  const used = [...world.behavior, ...world.resource];
-  const needs = on ? (pack?.needs ?? []).filter((n) => !used.includes(n)).map((n) => data.packs.find((p) => p.id === n)?.name ?? n) : [];
-  const modules = on ? (pack?.modules ?? []).filter((m) => m.startsWith('@minecraft/') && !data.allowedModules.includes(m)) : [];
+  const [editing, setEditing] = useState(false);
+  const { id, name } = pack;
+  const users = data.worlds.filter((w) => w[pack.type].includes(id));
   return (
     <Group justify="space-between" wrap="nowrap" align="flex-start">
       <Group gap="sm" wrap="nowrap" align="flex-start" style={{ minWidth: 0 }}>
-        <Switch mt={8} checked={on} disabled={busy} aria-label={t('addons.on', { name })} onChange={onToggle} />
-        <Avatar src={pack?.hasIcon && pack.world === null ? `${packUrl(id)}/icon` : null} radius="sm" alt=""><IconPuzzle size={20} /></Avatar>
-        <div style={{ minWidth: 0 }}>
-          <Group gap="xs">
-            <Text size="sm" fw={600} style={{ overflowWrap: 'anywhere' }}>{name}</Text>
-            {pack ? <Text size="xs" c="dimmed">{pack.version} · {fileSize(pack.size)}</Text> : <Badge size="sm" color="red" variant="light">{t('addons.missing')}</Badge>}
-            {pack?.world && <Badge size="sm" color="gray" variant="light">{t('addons.ownPack')}</Badge>}
-          </Group>
-          <Text size="xs" c="dimmed" lineClamp={2}>{pack ? pack.description : t('addons.missingHint')}</Text>
-          {needs.length > 0 && <Text size="xs" c="orange">{t('addons.needs', { names: needs.join(', ') })}</Text>}
-          {on && pack?.beta && world.betaApis === false && <Text size="xs" c="orange">{t('addons.needsBeta')}</Text>}
-          {modules.length > 0 && <Text size="xs" c="orange">{t('addons.needsModules', { names: modules.join(', ') })}</Text>}
-        </div>
+        <PackInfo id={id} pack={pack}>
+          {users.length === 0 ? (
+            <Text size="xs" c="dimmed">{t('addons.unused')}</Text>
+          ) : (
+            <Group gap={6}>
+              <Text size="xs" c="dimmed">{t('addons.usedBy')}</Text>
+              {users.map((w) => <Anchor key={w.world} size="xs" renderRoot={(props) => <Link {...props} to="/worlds/$name" params={{ name: w.world }} search={{ tab: 'addons' }} />}>{w.world}</Anchor>)}
+            </Group>
+          )}
+        </PackInfo>
       </Group>
       <Group gap={2} wrap="nowrap">
-        {children}
-        {pack && pack.world === null && (
-          <Tooltip label={t('common.delete')}>
-            <ActionIcon
-              variant="subtle"
-              color="red"
-              aria-label={t('addons.delete', { name })}
-              loading={remove.isPending}
-              onClick={() => {
-                const inUse = data.worlds.some((w) => w.active && w[pack.type].includes(id));
-                if (ask(t('addons.confirmDelete', { name }), inUse ? restartNote(server) : '')) remove.mutate(id, { onSuccess: () => notifyOk(t('addons.deleted', { name })) });
-              }}
-            >
-              <IconTrash size={16} />
-            </ActionIcon>
-          </Tooltip>
+        {pack.link && (
+          <Button component="a" href={pack.link} target="_blank" rel="noopener noreferrer" size="compact-xs" variant="light" mr={4} title={pack.link} aria-label={t('addons.openPageOf', { name })} leftSection={<IconExternalLink size={14} />}>
+            {t('addons.openPage')}
+          </Button>
         )}
+        <Tooltip label={t(pack.link ? 'addons.editLink' : 'addons.addLink')}>
+          <ActionIcon variant="subtle" color="gray" aria-label={t('addons.linkOf', { name })} onClick={() => setEditing(true)}><IconLink size={16} /></ActionIcon>
+        </Tooltip>
+        <Tooltip label={t('common.delete')}>
+          <ActionIcon
+            variant="subtle"
+            color="red"
+            aria-label={t('addons.delete', { name })}
+            loading={remove.isPending}
+            onClick={() => {
+              const question = users.length ? t('addons.confirmDeleteUsed', { name, worlds: users.map((w) => w.world).join(', ') }) : t('addons.confirmDelete', { name });
+              if (ask(question, users.some((w) => w.active) ? restartNote(server) : '')) remove.mutate(id, { onSuccess: () => notifyOk(t('addons.deleted', { name })) });
+            }}
+          >
+            <IconTrash size={16} />
+          </ActionIcon>
+        </Tooltip>
       </Group>
+      <Modal opened={editing} onClose={() => setEditing(false)} title={t('addons.linkOf', { name })}>
+        <LinkForm pack={pack} onDone={() => setEditing(false)} />
+      </Modal>
     </Group>
+  );
+}
+
+function LinkForm({ pack, onDone }: { pack: PackDto; onDone: () => void }) {
+  const { t } = useTranslation();
+  const save = usePackLink();
+  const [link, setLink] = useState(pack.link ?? '');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const text = link.trim();
+    // Copied without its beginning, as some browsers show it.
+    const full = !text ? null : /^[a-z]+:/i.test(text) ? text : `https://${text}`;
+    save.mutate({ id: pack.id, link: full }, { onSuccess: () => { notifyOk(t('addons.linkSaved')); onDone(); } });
+  };
+  return (
+    <form onSubmit={submit}>
+      <Stack>
+        <TextInput label={t('addons.link')} description={t('addons.linkHint')} placeholder="https://www.curseforge.com/minecraft-bedrock/…" maxLength={2000} data-autofocus value={link} onChange={(e) => setLink(e.currentTarget.value)} />
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onDone}>{t('common.cancel')}</Button>
+          <Button type="submit" loading={save.isPending}>{t('common.save')}</Button>
+        </Group>
+      </Stack>
+    </form>
   );
 }
 

@@ -4,11 +4,13 @@ import path from 'node:path';
 import type { Readable } from 'node:stream';
 import { BETA_APIS, PACK_TYPES, type AddonsDto, type PackDto, type PackType, type ScriptConfigInput, type WorldPacksInput } from '@bedrock/shared';
 import type { AppConfig } from '../config';
+import type { Db } from '../db';
 import { badRequest, conflict, HttpError, notFound } from '../lib/errors';
 import { readText, writeFileAtomic } from '../lib/files';
 import { parseLooseJson } from '../lib/json';
 import { extractZip } from '../lib/zip';
 import type { LiveHub } from '../live/hub';
+import { getSetting, setSetting } from '../services/settings';
 import { readList, writeList } from './access-files';
 import { experimentOn, readLevel } from './level-dat';
 import { installedVersion, shippedPacks } from './installer';
@@ -26,7 +28,7 @@ interface PackEntry extends Record<string, unknown> {
   version: unknown;
 }
 
-interface Pack extends Omit<PackDto, 'size' | 'hasIcon' | 'world'> {
+interface Pack extends Omit<PackDto, 'size' | 'hasIcon' | 'link' | 'world'> {
   dir: string;
   /** As written in the manifest: [1, 0, 0] or "1.0.0". Worlds must name exactly this. */
   rawVersion: unknown;
@@ -102,6 +104,7 @@ export class AddonService {
 
   constructor(
     private config: AppConfig,
+    private db: Db,
     private live: LiveHub,
     private bedrock: BedrockService,
     private worlds: WorldService,
@@ -141,11 +144,13 @@ export class AddonService {
   read(): AddonsDto {
     this.bedrock.assertInstalled();
     const shipped = this.shippedIds();
+    const links = this.links();
     const dto = ({ dir, rawVersion: _, ...pack }: Pack, world: string | null): PackDto => ({
       ...pack,
       needs: pack.needs.filter((id) => !shipped.has(id)),
       size: folderSize(dir),
       hasIcon: fs.existsSync(path.join(dir, 'pack_icon.png')),
+      link: links[pack.id] ?? null,
       world,
     });
     const names = this.worlds.names();
@@ -174,6 +179,24 @@ export class AddonService {
     const file = path.join(this.find(id).dir, 'pack_icon.png');
     if (!fs.existsSync(file)) throw notFound('This pack has no icon');
     return file;
+  }
+
+  // ---- Where packs come from
+
+  private links = () => getSetting(this.db, 'packLinks') ?? {};
+
+  private storeLink(id: string, link: string | null) {
+    const { [id]: _, ...others } = this.links();
+    setSetting(this.db, 'packLinks', link === null ? others : { ...others, [id]: link });
+  }
+
+  /** Remembers the web page of a pack, also when the pack is updated. Returns the pack's name. */
+  setLink(id: string, link: string | null): string {
+    this.bedrock.assertInstalled();
+    const pack = this.find(id);
+    this.storeLink(pack.id, link);
+    this.publish();
+    return pack.name;
   }
 
   // ---- Which packs a world uses
@@ -332,6 +355,7 @@ export class AddonService {
           },
         );
       });
+      this.storeLink(pack.id, null);
       this.publish();
       return pack.name;
     });

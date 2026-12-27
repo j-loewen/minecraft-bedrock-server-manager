@@ -10,7 +10,7 @@ import { DashboardPage } from './pages/DashboardPage';
 import { PlayersPage } from './pages/PlayersPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { UpdatesPage } from './pages/UpdatesPage';
-import { WorldOptionsPage } from './pages/WorldOptionsPage';
+import { WORLD_TABS, WorldOptionsPage, type WorldTab } from './pages/WorldOptionsPage';
 import { WorldsPage } from './pages/WorldsPage';
 
 const rootRoute = createRootRoute({ component: Outlet });
@@ -24,7 +24,10 @@ const consoleRoute = createRoute({ getParentRoute: () => appRoute, path: '/conso
 const playersRoute = createRoute({ getParentRoute: () => appRoute, path: '/players', component: PlayersPage });
 const settingsRoute = createRoute({ getParentRoute: () => appRoute, path: '/settings', component: SettingsPage });
 const worldsRoute = createRoute({ getParentRoute: () => appRoute, path: '/worlds', component: WorldsPage });
-const worldOptionsRoute = createRoute({ getParentRoute: () => appRoute, path: '/worlds/$name', component: WorldOptionsPage });
+const worldOptionsRoute = createRoute({
+  getParentRoute: () => appRoute, path: '/worlds/$name', component: WorldOptionsPage,
+  validateSearch: ({ tab }: Record<string, unknown>): { tab?: WorldTab } => (WORLD_TABS.includes(tab as WorldTab) ? { tab: tab as WorldTab } : {}),
+});
 const addonsRoute = createRoute({ getParentRoute: () => appRoute, path: '/addons', component: AddonsPage });
 const updatesRoute = createRoute({ getParentRoute: () => appRoute, path: '/updates', component: UpdatesPage });
 const activityRoute = createRoute({ getParentRoute: () => appRoute, path: '/activity', component: ActivityPage });

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import type { FastifyInstance } from 'fastify';
-import { scriptConfigSchema, uploadAddonSchema, worldPacksSchema } from '@bedrock/shared';
+import { packLinkSchema, scriptConfigSchema, uploadAddonSchema, worldPacksSchema } from '@bedrock/shared';
 import type { AddonService } from '../bedrock/addons';
 import type { AppConfig } from '../config';
 import { parse } from '../lib/errors';
@@ -42,6 +42,12 @@ export async function addonRoutes(app: FastifyInstance, { config, addons }: { co
   app.get<Id>('/api/addons/packs/:id/icon', async (req, reply) => {
     requirePermission(req, 'worlds');
     return reply.header('content-type', 'image/png').header('cache-control', 'private, max-age=300').send(fs.createReadStream(addons.icon(req.params.id)));
+  });
+
+  app.put<Id>('/api/addons/packs/:id/link', async (req) => {
+    requirePermission(req, 'worlds');
+    logActivity(req, 'addon_link', { name: addons.setLink(req.params.id, parse(packLinkSchema, req.body).link) });
+    return addons.read();
   });
 
   app.delete<Id>('/api/addons/packs/:id', async (req) => {

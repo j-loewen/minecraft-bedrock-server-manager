@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { rule } from './errors';
 
 /** behavior: changes how the game works; resource: how it looks and sounds. */
 export const PACK_TYPES = ['behavior', 'resource'] as const;
@@ -13,6 +14,8 @@ export interface PackDto {
   version: string;
   size: number;
   hasIcon: boolean;
+  /** Web page it comes from, as a user saved it. */
+  link: string | null;
   /** Set if the pack is part of this world, and only there. */
   world: string | null;
   /** Other packs it needs (without Minecraft's own). */
@@ -45,6 +48,21 @@ export interface AddonsDto {
 const packIds = z.array(z.string().min(1).max(100)).max(500).refine((ids) => new Set(ids).size === ids.length);
 export const worldPacksSchema = z.object({ behavior: packIds, resource: packIds });
 export type WorldPacksInput = z.infer<typeof worldPacksSchema>;
+
+/** Shown as a link to other users, so nothing but web pages. */
+const isWebPage = (text: string) => {
+  try {
+    const { protocol, username, password } = new URL(text);
+    return (protocol === 'https:' || protocol === 'http:') && !username && !password;
+  } catch {
+    return false;
+  }
+};
+export const packLinkSchema = z.object({
+  /** null: remove it. */
+  link: z.string().trim().max(2000).refine(isWebPage, rule('This is not the address of a web page', 'link_format')).nullable(),
+});
+export type PackLinkInput = z.infer<typeof packLinkSchema>;
 
 export const uploadAddonSchema = z.object({
   /** Switch the packs on in this world. */

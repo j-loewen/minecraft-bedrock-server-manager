@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ActivityPage, AddonsDto, AllowlistAddInput, AllowlistRemoveInput, BackupSettings, ConnectionReport, CreateWorldInput, LogLine, PlayerLevel, PlayersDto, QuickActionsDto, ReplaceSettingsInput, RestartSchedule, RestartScheduleDto, ServerStatus, SettingsDto, SetupInput, ScriptConfigInput, UpdateSettings, UpdateSettingsInput, UpdatesDto, WorldOptionsDto, WorldOptionsInput, WorldPacksInput, WorldsDto } from '@bedrock/shared';
+import type { ActivityPage, AddonsDto, AllowlistAddInput, AllowlistRemoveInput, BackupSettings, ConnectionReport, CreateWorldInput, LogLine, PackLinkInput, PlayerLevel, PlayersDto, QuickActionsDto, ReplaceSettingsInput, RestartSchedule, RestartScheduleDto, ServerStatus, SettingsDto, SetupInput, ScriptConfigInput, UpdateSettings, UpdateSettingsInput, UpdatesDto, WorldOptionsDto, WorldOptionsInput, WorldPacksInput, WorldsDto } from '@bedrock/shared';
 import { api, upload } from './api';
 import { useCan } from './auth';
 import { notifyError } from './lib/notify';
@@ -114,14 +114,15 @@ export const packUrl = (id: string) => `/api/addons/packs/${encodeURIComponent(i
 export function useUploadAddon() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ file, world, onProgress }: { file: File; world: string; onProgress: (share: number) => void }) =>
-      upload<{ names: string[] }>(`/api/addons/upload?${new URLSearchParams({ world })}`, file, onProgress),
+    mutationFn: ({ file, world, onProgress }: { file: File; world?: string; onProgress: (share: number) => void }) =>
+      upload<{ names: string[] }>(`/api/addons/upload${world === undefined ? '' : `?${new URLSearchParams({ world })}`}`, file, onProgress),
     onSettled: () => qc.invalidateQueries({ queryKey: keys.addons }),
     onError: notifyError,
   });
 }
 export const useWorldPacks = () =>
   useSaving(keys.addons, ({ world, ...packs }: WorldPacksInput & { world: string }) => api<AddonsDto>(`/api/addons/worlds/${encodeURIComponent(world)}`, 'PUT', packs));
+export const usePackLink = () => useSaving(keys.addons, ({ id, link }: PackLinkInput & { id: string }) => api<AddonsDto>(`${packUrl(id)}/link`, 'PUT', { link }));
 export const useDeletePack = () => useSaving(keys.addons, (id: string) => api<AddonsDto>(packUrl(id), 'DELETE'));
 export const useScriptConfig = () => useSaving(keys.addons, (input: ScriptConfigInput) => api<AddonsDto>('/api/addons/scripts', 'PUT', input));
 

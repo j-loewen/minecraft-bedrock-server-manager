@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, Navigate, useBlocker, useParams } from '@tanstack/react-router';
+import { Link, Navigate, useBlocker, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import { ActionIcon, Alert, Anchor, Badge, Button, Card, Group, Loader, NumberInput, SegmentedControl, SimpleGrid, Stack, Switch, Tabs, Text, TextInput, Title, Tooltip } from '@mantine/core';
 import { IconArrowLeft, IconCopy, IconMap2 } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
@@ -8,6 +8,7 @@ import { errorMessage } from '../api';
 import { useCan } from '../auth';
 import { Rules } from '../components/QuickActions';
 import { ask, restartNote } from '../components/RestartNotice';
+import { WorldAddons } from '../components/WorldAddons';
 import { SaveBar } from '../components/SaveBar';
 import { useSaveWorldOptions, useServer, useWorldOptions } from '../data';
 import { copyText } from '../lib/clipboard';
@@ -17,8 +18,8 @@ import { notifyError, notifyOk } from '../lib/notify';
 const seedMapUrl = (seed: string, { x, z }: WorldOptionsDto['spawn']) =>
   `https://wkd.gg/minecraft/world-explorer/?${new URLSearchParams({ seed, edition: 'bedrock', latest: 'release', x: String(x), z: String(z) })}`;
 
-const TABS = ['general', 'rules', 'experiments'] as const;
-type Tab = (typeof TABS)[number];
+export const WORLD_TABS = ['general', 'rules', 'addons', 'experiments'] as const;
+export type WorldTab = (typeof WORLD_TABS)[number];
 
 /** The options of one world, whether the server uses it or not. */
 export function WorldOptionsPage() {
@@ -59,7 +60,10 @@ const NO_EDITS: Edits = { experiments: {}, rules: {}, spawn: {} };
 function Form({ world, server, options }: { world: string; server: ServerStatus | undefined; options: WorldOptionsDto }) {
   const { t, i18n } = useTranslation();
   const save = useSaveWorldOptions();
-  const [tab, setTab] = useState<Tab>('general');
+  // In the address, so that other pages can link to a tab.
+  const { tab = 'general' } = useSearch({ from: '/app/worlds/$name' });
+  const navigate = useNavigate();
+  const setTab = (next: WorldTab) => void navigate({ to: '/worlds/$name', params: { name: world }, search: { tab: next }, replace: true });
   const [edits, setEdits] = useState(NO_EDITS);
   const edit = (more: Partial<Edits>) => setEdits({ ...edits, ...more });
 
@@ -83,12 +87,12 @@ function Form({ world, server, options }: { world: string; server: ServerStatus 
   if (cheats !== null && cheats !== options.cheats) changes.cheats = cheats;
 
   const general = (['spawn', 'hardcore', 'difficulty', 'cheats'] as const).filter((key) => changes[key] !== undefined).length;
-  const counts: Record<Tab, number> = { general, rules: rules.length, experiments: experiments.length };
+  const counts: Record<WorldTab, number> = { general, rules: rules.length, addons: 0, experiments: experiments.length };
   const count = general + rules.length + experiments.length;
   /** These are in level.dat, which can't be changed under a running server. The others apply at once. */
   const inFile = Boolean(changes.experiments || changes.spawn || changes.hardcore !== undefined || (changes.rules && !options.inUse));
 
-  useBlocker({ shouldBlockFn: () => count > 0 && !window.confirm(t('settings.leave')), enableBeforeUnload: () => count > 0 });
+  useBlocker({ shouldBlockFn: ({ current, next }) => count > 0 && current.pathname !== next.pathname && !window.confirm(t('settings.leave')), enableBeforeUnload: () => count > 0 });
 
   const submit = () => {
     if (changes.cheats && !ask(t('quick.confirmCheats'))) return;
@@ -98,10 +102,10 @@ function Form({ world, server, options }: { world: string; server: ServerStatus 
   const shownRules = options.rules && Object.fromEntries(Object.entries({ ...options.rules, ...edits.rules }).map(([rule, value]) => [rule, String(value)]));
 
   return (
-    <Tabs value={tab} onChange={(next) => setTab(next as Tab)}>
+    <Tabs value={tab} onChange={(next) => setTab(next as WorldTab)}>
       <Stack>
         <Tabs.List>
-          {TABS.map((id) => (
+          {WORLD_TABS.map((id) => (
             <Tabs.Tab
               key={id}
               value={id}
@@ -165,6 +169,10 @@ function Form({ world, server, options }: { world: string; server: ServerStatus 
               <Text size="sm" c="dimmed">{t('options.noRules')}</Text>
             )}
           </Card>
+        </Tabs.Panel>
+
+        <Tabs.Panel value="addons">
+          {tab === 'addons' && <WorldAddons name={world} onExperiments={() => setTab('experiments')} />}
         </Tabs.Panel>
 
         <Tabs.Panel value="experiments">

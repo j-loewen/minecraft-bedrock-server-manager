@@ -90,6 +90,28 @@ describe('add-ons', () => {
     expect(fs.existsSync(file('behavior_packs/vanilla'))).toBe(true);
   });
 
+  it('remember the web page they come from', async () => {
+    await admin.upload(on, await addon());
+    const link = (id: string, value: unknown) => admin.put(`/api/addons/packs/${id}/link`, { link: value });
+    const links = async () => (await get()).packs.map((p) => p.link);
+    const page = 'https://www.curseforge.com/minecraft-bedrock/addons/example';
+    expect(await links()).toEqual([null, null]);
+    expect((await link(BP, ` ${page} `)).json<AddonsDto>().packs[0]).toMatchObject({ id: BP, link: page });
+    for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'curseforge.com/x', 'https://user:secret@example.com', '', 5]) {
+      expect((await link(BP, bad)).statusCode, String(bad)).toBe(400);
+    }
+    expect((await link('nope', page)).json().error).toBe('pack_not_found');
+    // An update keeps it, deleting the pack does not.
+    await admin.upload('/api/addons/upload', await addon('1.2.0'));
+    expect(await links()).toEqual([page, null]);
+    await link(RP, page);
+    await link(RP, null);
+    expect(await links()).toEqual([page, null]);
+    await admin.delete(`/api/addons/packs/${BP}`);
+    await admin.upload(on, await addon());
+    expect(await links()).toEqual([null, null]);
+  });
+
   it('are not taken from other files', async () => {
     const send = async (body: Buffer) => (await admin.upload(on, body)).json().error;
     expect(await send(Buffer.from('nothing'))).toBe('addon_invalid');

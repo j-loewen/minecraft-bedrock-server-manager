@@ -123,7 +123,7 @@ export async function buildApp(config: AppConfig, db: Db) {
   await app.register(serverRoutes, { bedrock });
   await app.register(settingsRoutes, { bedrock });
   await app.register(playerRoutes, { db, config, bedrock });
-  await app.register(addonRoutes, { config, addons: new AddonService(config, live, bedrock, worlds) });
+  await app.register(addonRoutes, { config, addons: new AddonService(config, db, live, bedrock, worlds) });
   await app.register(updateRoutes, { updates });
   await app.register(worldRoutes, { config, worlds });
   await app.register(liveRoutes, { db, config });

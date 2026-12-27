@@ -213,6 +213,7 @@ describe('permissions', () => {
     ['PUT', '/api/addons/worlds/x', { behavior: [], resource: [] }, ['worlds']],
     ['PUT', '/api/addons/scripts', {}, ['worlds']],
     ['GET', '/api/addons/packs/x/icon', undefined, ['worlds']],
+    ['PUT', '/api/addons/packs/x/link', { link: null }, ['worlds']],
     ['DELETE', '/api/addons/packs/x', undefined, ['worlds']],
     ['GET', '/api/updates', undefined, ['updates']],
     ['POST', '/api/updates/check', undefined, ['updates']],

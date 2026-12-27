@@ -15,6 +15,8 @@ interface AppSettings {
   shouldRun: boolean;
   /** Of worlds that are not active, by name. Those of the active one are in server.properties. */
   worldSettings: Record<string, WorldSettings>;
+  /** Web pages of packs, by the pack's id. */
+  packLinks: Record<string, string>;
   backups: BackupSettings;
   updates: UpdateSettings;
   restartSchedule: RestartSchedule;
