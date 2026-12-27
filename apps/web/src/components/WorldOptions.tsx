@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from 'react';
-import { Button, Group, Loader, NumberInput, SimpleGrid, Stack, Switch, Text } from '@mantine/core';
+import { ActionIcon, Button, Group, Loader, NumberInput, SimpleGrid, Stack, Switch, Text, TextInput, Tooltip } from '@mantine/core';
+import { IconCopy, IconMap2 } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import type { ServerStatus, WorldOptionsDto, WorldOptionsInput } from '@bedrock/shared';
 import { errorMessage } from '../api';
 import { useSaveWorldOptions, useWorldOptions } from '../data';
-import { notifyOk } from '../lib/notify';
+import { copyText } from '../lib/clipboard';
+import { notifyError, notifyOk } from '../lib/notify';
 import { Rules } from './QuickActions';
 import { ask, restartNote } from './RestartNotice';
 
@@ -13,6 +15,10 @@ interface Props {
   server: ServerStatus | undefined;
   onDone: () => void;
 }
+
+/** A website that draws the untouched world of a seed. It gets the seed and the spawn point, but only when the link is opened. */
+const seedMapUrl = (seed: string, { x, z }: WorldOptionsDto['spawn']) =>
+  `https://wkd.gg/minecraft/world-explorer/?${new URLSearchParams({ seed, edition: 'bedrock', latest: 'release', x: String(x), z: String(z) })}`;
 
 /** What level.dat holds about a world. */
 export function WorldOptions(props: Props) {
@@ -50,9 +56,8 @@ function Form({ world, server, onDone, options }: Props & { options: WorldOption
   return (
     <form onSubmit={submit}>
       <Stack>
-        <Text size="sm" c="dimmed">
-          {[options.seed && `${t('options.seed')}: ${options.seed}`, options.version && t('options.version', { version: options.version })].filter(Boolean).join(' · ')}
-        </Text>
+        {options.version && <Text size="sm" c="dimmed">{t('options.version', { version: options.version })}</Text>}
+        {options.seed && <Seed seed={options.seed} spawn={options.spawn} />}
         <div>
           <Text fw={600}>{t('options.experiments')}</Text>
           <Text size="xs" c="dimmed" mb="xs">{t('options.experimentsHint')}</Text>
@@ -111,5 +116,22 @@ function Form({ world, server, onDone, options }: Props & { options: WorldOption
         </Group>
       </Stack>
     </form>
+  );
+}
+
+function Seed({ seed, spawn }: { seed: string; spawn: WorldOptionsDto['spawn'] }) {
+  const { t } = useTranslation();
+  return (
+    <Group align="flex-end" gap="xs">
+      <TextInput label={t('options.seed')} value={seed} disabled style={{ flex: '1 1 200px' }} styles={{ input: { opacity: 1, color: 'var(--mantine-color-text)' } }} />
+      <Tooltip label={t('options.copySeed')}>
+        <ActionIcon variant="default" size="input-sm" aria-label={t('options.copySeed')} onClick={() => copyText(seed).then(() => notifyOk(t('options.seedCopied')), notifyError)}>
+          <IconCopy size={16} />
+        </ActionIcon>
+      </Tooltip>
+      <Button component="a" variant="default" href={seedMapUrl(seed, spawn)} target="_blank" rel="noopener noreferrer" leftSection={<IconMap2 size={16} />}>
+        {t('options.seedMap')}
+      </Button>
+    </Group>
   );
 }
