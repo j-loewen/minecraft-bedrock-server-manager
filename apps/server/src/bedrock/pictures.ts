@@ -21,7 +21,7 @@ const STATE_FILE = `${PICTURES_DIR}/pictures.json`;
 /** In the generated behavior pack: what it was made from. */
 const STAMP = 'made-from.txt';
 /** Raise it when `build` writes something else: worlds get new packs at their next start. */
-const GENERATOR = 1;
+const GENERATOR = 2;
 
 const uuid = z.string().regex(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
 /** Worlds are uploaded too, so this is checked like any other input. */
@@ -87,12 +87,15 @@ const remove = (target: string) => fs.rmSync(target, { recursive: true, force: t
 const derivedId = (seed: string) =>
   createHash('sha256').update(seed).digest('hex').replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/, '$1-$2-5$3-8$4-$5');
 
+/** Minecraft ignores packs with a part of the version above 65535, so the time of day is counted in steps of two seconds. */
+const STEPS = 43_200;
+
 /** The time as a pack version. Devices only fetch a pack again when its version is new to them. */
 function newVersion(before: unknown): number[] {
-  const seconds = Math.floor(Date.now() / 1000);
-  const [, day = 0, second = 0] = Array.isArray(before) ? before.map(Number) : [];
-  const at = Math.max(seconds, day * 86_400 + second + 1 || 0);
-  return [1, Math.floor(at / 86_400), at % 86_400];
+  const [, day = 0, step = 0] = Array.isArray(before) ? before.map(Number) : [];
+  const next = step < STEPS ? day * STEPS + step + 1 : 0;
+  const at = Math.max(Math.floor(Date.now() / 2000), next || 0);
+  return [1, Math.floor(at / STEPS), at % STEPS];
 }
 
 /** Images of a world that players hang on walls. The app makes a behavior and a resource pack of them. */

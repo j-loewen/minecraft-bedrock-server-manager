@@ -58,6 +58,7 @@ packages/shared/           zod schemas and types used by both sides (TS source, 
 - Transport is NetherNet: TCP `server-port` for joining, one shared UDP port (same number) for all players unless `server-udp-ports` is set, UDP 7551 for LAN discovery. Hence host networking.
 - `allow-list` defaults to true: a fresh server lets nobody in.
 - Online backup: `save hold`, `save query` ("Data saved. Files are now ready to be copied." + files with lengths), `save resume`.
+- Each part of a pack's version is at most 65535; above that, the pack counts as version 1.0.0 and is ignored with only a warning in the content log (off by default).
 
 ## Environment
 

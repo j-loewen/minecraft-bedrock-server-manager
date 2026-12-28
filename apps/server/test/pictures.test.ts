@@ -109,10 +109,23 @@ describe('picture frames', () => {
     versions.push(version());
     expect(versions).toEqual([...versions].sort((a, b) => a[1]! - b[1]! || a[2]! - b[2]!));
     expect(new Set(versions.map(String)).size).toBe(4);
+    // Minecraft ignores packs with more.
+    expect(Math.max(...versions.flat())).toBeLessThan(65_536);
     expect(list()).toEqual(['Texture.missing', 'Texture.p1', 'Texture.missing', 'Texture.p3']);
     expect(fs.readdirSync(file('pictures')).sort()).toEqual(['1.png', '3.jpg', 'pictures.json']);
     expect((await admin.get(`${url}/2/image`)).json().error).toBe('picture_not_found');
     expect((await admin.delete(`${url}/2`)).json().error).toBe('picture_not_found');
+  });
+
+  it('have versions that Minecraft takes, also late in the day', async () => {
+    await stop();
+    vi.useFakeTimers({ now: new Date('2026-12-28T23:59:59Z'), toFake: ['Date'] });
+    try {
+      await on(true);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(version()).toEqual([1, 20815, 43199]);
   });
 
   it('are switched off after a backup, and keep their images', async () => {
