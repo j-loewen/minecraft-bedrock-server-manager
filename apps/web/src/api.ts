@@ -45,7 +45,7 @@ export async function api<T>(path: string, method: Method = 'GET', body?: unknow
 }
 
 /** Sends a file as it is. Not with fetch, which can't tell how far it is. */
-export function upload<T>(path: string, file: File, onProgress: (share: number) => void): Promise<T> {
+export function upload<T>(path: string, file: Blob, onProgress: (share: number) => void): Promise<T> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', path);

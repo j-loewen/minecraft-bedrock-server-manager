@@ -20,7 +20,7 @@ export async function addonRoutes(app: FastifyInstance, { config, addons }: { co
   app.post('/api/addons/upload', async (req, reply) => {
     requirePermission(req, 'worlds');
     const { world } = parse(uploadAddonSchema, req.query);
-    const names = await addons.upload(uploadBody(req, config), world);
+    const names = await addons.upload(uploadBody(req, config.maxUploadBytes), world);
     logActivity(req, 'addon_installed', { names: names.join(', ') });
     return reply.code(201).send({ names });
   });

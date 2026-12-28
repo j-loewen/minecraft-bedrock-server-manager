@@ -97,6 +97,9 @@ export class BedrockService {
     this.state = installedVersion(config.serverDir) ? 'stopped' : 'not_installed';
   }
 
+  /** Last changes to a world's files before the server opens it. */
+  beforeStart: (world: string) => void = () => undefined;
+
   /** Called once at start-up: the server runs again unless someone had stopped it. */
   resume() {
     if (this.state === 'stopped' && getSetting(this.db, 'shouldRun') !== false) this.launch();
@@ -582,6 +585,12 @@ export class BedrockService {
   }
 
   private spawn() {
+    try {
+      this.beforeStart(this.activeWorld());
+    } catch (err) {
+      // The world is more important than its pictures.
+      this.note(`The picture frames could not be prepared: ${err instanceof Error ? err.message : String(err)}`, 'error');
+    }
     this.applied = this.properties();
     this.filesChanged = false;
     const [program, ...args] = this.config.bdsCommand as [string, ...string[]];

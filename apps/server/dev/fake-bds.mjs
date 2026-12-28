@@ -99,7 +99,9 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     } else if (args[0] === 'resume') process.stdout.write('Changes to the world are resumed.\n');
     else if (--saving > 0) process.stdout.write('A previous save has not been completed.\n');
     else {
-      const files = fs.readdirSync(world, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => `${f.parentPath}/${f.name}`.replaceAll('\\', '/'));
+      const files = fs.readdirSync(world, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => `${f.parentPath}/${f.name}`.replaceAll('\\', '/'))
+        // It is not known whether the real one lists these: the app must not rely on it.
+        .filter((f) => !/\/(pictures|bsm_pictures)\//.test(f));
       process.stdout.write(`Data saved. Files are now ready to be copied.\n${files.map((f) => `${f.slice('worlds/'.length)}:${fs.statSync(f).size}`).join(', ')}\n`);
       // The game goes on: files grow while they are copied.
       fs.appendFileSync(`${world}/db/CURRENT`, 'later');

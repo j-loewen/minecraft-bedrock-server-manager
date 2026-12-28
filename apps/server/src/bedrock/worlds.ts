@@ -15,6 +15,7 @@ import type { LiveHub } from '../live/hub';
 import { seenPlayers } from '../services/seen-players';
 import type { ActivityLog } from '../services/activity';
 import { getSetting, setSetting } from '../services/settings';
+import { PICTURES_DIR, PICTURES_PACK } from './pictures';
 import { changeLevel, describeLevel, levelFile, readLevel, serializeLevel, summarizeLevel } from './level-dat';
 import type { BedrockService, SavedFile } from './service';
 
@@ -23,6 +24,9 @@ const EXTENSION = '.mcworld';
 const BACKUP_NAME = new RegExp(`^(.+)\\.(\\d{4}-\\d\\d-\\d\\dT\\d{6}Z)\\.(${BACKUP_KINDS.join('|')})\\${EXTENSION}$`);
 const PARTIAL = '.partial-';
 const CHECK_EVERY_MS = 5 * 60_000;
+
+/** Made by the app: Minecraft need not list them among a world's files. */
+const APP_FOLDERS = [PICTURES_DIR, `behavior_packs/${PICTURES_PACK}`, `resource_packs/${PICTURES_PACK}`];
 
 const NOTHING_KNOWN = { gameMode: null, difficulty: null, noAchievements: null };
 
@@ -212,7 +216,18 @@ export class WorldService {
 
   /** Reads a world's files in a consistent state, also while the server uses it. */
   private async withFiles<T>(world: string, read: (files: SavedFile[]) => Promise<T>): Promise<T> {
-    if (this.bedrock.openWorld() === world) return this.bedrock.withSavedFiles(read);
+    if (this.bedrock.openWorld() === world) {
+      return this.bedrock.withSavedFiles(async (files) => {
+        const listed = new Set(files.map((f) => f.path));
+        const own = await Promise.all(
+          APP_FOLDERS.map(async (folder) => {
+            const dir = path.join(this.dirOf(world), folder);
+            return exists(dir) ? (await filesIn(dir)).map((f) => ({ ...f, path: `${folder}/${f.path}` })) : [];
+          }),
+        );
+        return read([...files, ...own.flat().filter((f) => !listed.has(f.path))]);
+      });
+    }
     return read(await filesIn(this.dirOf(world)));
   }
 
@@ -485,14 +500,13 @@ export class WorldService {
   }
 
   /** Writes an upload to disk, up to the limit. */
-  async receive(body: Readable, work: string): Promise<string> {
+  async receive(body: Readable, work: string, maxBytes = this.config.maxUploadBytes): Promise<string> {
     const file = path.join(work, 'upload.zip');
-    const { maxUploadBytes } = this.config;
     let bytes = 0;
     const limit = new Transform({
       transform(chunk: Buffer, _enc, done) {
         bytes += chunk.length;
-        done(bytes > maxUploadBytes ? new HttpError(413, 'too_large', 'The file is too large') : null, chunk);
+        done(bytes > maxBytes ? new HttpError(413, 'too_large', 'The file is too large') : null, chunk);
       },
     });
     await pipeline(body, limit, fs.createWriteStream(file));

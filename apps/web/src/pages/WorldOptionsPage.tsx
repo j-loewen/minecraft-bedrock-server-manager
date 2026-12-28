@@ -9,6 +9,7 @@ import { useCan } from '../auth';
 import { Rules } from '../components/QuickActions';
 import { ask, restartNote } from '../components/RestartNotice';
 import { WorldAddons } from '../components/WorldAddons';
+import { WorldPictures } from '../components/WorldPictures';
 import { SaveBar } from '../components/SaveBar';
 import { useSaveWorldOptions, useServer, useWorldOptions } from '../data';
 import { copyText } from '../lib/clipboard';
@@ -18,7 +19,7 @@ import { notifyError, notifyOk } from '../lib/notify';
 const seedMapUrl = (seed: string, { x, z }: WorldOptionsDto['spawn']) =>
   `https://wkd.gg/minecraft/world-explorer/?${new URLSearchParams({ seed, edition: 'bedrock', latest: 'release', x: String(x), z: String(z) })}`;
 
-export const WORLD_TABS = ['general', 'rules', 'addons', 'experiments'] as const;
+export const WORLD_TABS = ['general', 'rules', 'addons', 'pictures', 'experiments'] as const;
 export type WorldTab = (typeof WORLD_TABS)[number];
 
 /** The options of one world, whether the server uses it or not. */
@@ -87,7 +88,7 @@ function Form({ world, server, options }: { world: string; server: ServerStatus 
   if (cheats !== null && cheats !== options.cheats) changes.cheats = cheats;
 
   const general = (['spawn', 'hardcore', 'difficulty', 'cheats'] as const).filter((key) => changes[key] !== undefined).length;
-  const counts: Record<WorldTab, number> = { general, rules: rules.length, addons: 0, experiments: experiments.length };
+  const counts: Record<WorldTab, number> = { general, rules: rules.length, addons: 0, pictures: 0, experiments: experiments.length };
   const count = general + rules.length + experiments.length;
   /** These are in level.dat, which can't be changed under a running server. The others apply at once. */
   const inFile = Boolean(changes.experiments || changes.spawn || changes.hardcore !== undefined || (changes.rules && !options.inUse));
@@ -173,6 +174,10 @@ function Form({ world, server, options }: { world: string; server: ServerStatus 
 
         <Tabs.Panel value="addons">
           {tab === 'addons' && <WorldAddons name={world} onExperiments={() => setTab('experiments')} />}
+        </Tabs.Panel>
+
+        <Tabs.Panel value="pictures">
+          {tab === 'pictures' && <WorldPictures name={world} />}
         </Tabs.Panel>
 
         <Tabs.Panel value="experiments">

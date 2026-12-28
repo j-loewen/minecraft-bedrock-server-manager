@@ -41,7 +41,7 @@ export async function worldRoutes(app: FastifyInstance, { config, worlds }: { co
   app.post('/api/worlds/upload', async (req, reply) => {
     requirePermission(req, 'worlds');
     const input = parse(uploadWorldSchema, req.query);
-    const name = await worlds.upload(uploadBody(req, config), input);
+    const name = await worlds.upload(uploadBody(req, config.maxUploadBytes), input);
     logActivity(req, input.replace ? 'world_replaced' : 'world_uploaded', { name });
     return reply.code(201).send({ name });
   });

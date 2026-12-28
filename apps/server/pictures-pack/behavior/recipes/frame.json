@@ -1,0 +1,14 @@
+{
+  "format_version": "1.20.10",
+  "minecraft:recipe_shaped": {
+    "description": { "identifier": "bsm_pictures:frame" },
+    "tags": ["crafting_table"],
+    "pattern": ["///", "/P/", "///"],
+    "key": {
+      "/": { "item": "minecraft:stick" },
+      "P": { "item": "minecraft:paper" }
+    },
+    "unlock": [{ "item": "minecraft:paper" }],
+    "result": { "item": "bsm_pictures:frame", "count": 1 }
+  }
+}

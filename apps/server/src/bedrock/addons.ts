@@ -11,22 +11,16 @@ import { parseLooseJson } from '../lib/json';
 import { extractZip } from '../lib/zip';
 import type { LiveHub } from '../live/hub';
 import { getSetting, setSetting } from '../services/settings';
-import { readList, writeList } from './access-files';
 import { experimentOn, readLevel } from './level-dat';
 import { installedVersion, shippedPacks } from './installer';
+import { picturePacks, PICTURES_PACK } from './pictures';
 import type { BedrockService } from './service';
+import { PACK_FOLDER, readEntries, samePack, writeEntries, type PackEntry } from './world-packs';
 import type { WorldService } from './worlds';
 
-const FOLDER: Record<PackType, string> = { behavior: 'behavior_packs', resource: 'resource_packs' };
 /** Module types of a manifest → the kind of pack. */
 const MODULE_TYPES: Record<string, PackType> = { data: 'behavior', script: 'behavior', javascript: 'behavior', client_data: 'behavior', resources: 'resource' };
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-
-/** As in world_behavior_packs.json; may have more fields (e.g. subpack), which are kept. */
-interface PackEntry extends Record<string, unknown> {
-  pack_id: string;
-  version: unknown;
-}
 
 interface Pack extends Omit<PackDto, 'size' | 'hasIcon' | 'link' | 'world'> {
   dir: string;
@@ -37,10 +31,6 @@ interface Pack extends Omit<PackDto, 'size' | 'hasIcon' | 'link' | 'world'> {
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
 const list = (v: unknown) => (Array.isArray(v) ? v.filter(isObject) : []);
-const entryFile = (worldDir: string, type: PackType) => path.join(worldDir, `world_${FOLDER[type]}.json`);
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-
-const readEntries = (worldDir: string, type: PackType) => readList<PackEntry>(entryFile(worldDir, type), (e) => typeof e.pack_id === 'string');
 
 /** Reads a pack's manifest; null: there is none that Minecraft could use. */
 function readPack(dir: string): Pack | 'unsupported' | null {
@@ -124,8 +114,8 @@ export class AddonService {
 
   private packsIn(root: string, skip: Set<string> = new Set()): Pack[] {
     return PACK_TYPES.flatMap((type) =>
-      subfolders(path.join(root, FOLDER[type])).flatMap((dir) => {
-        if (skip.has(`${FOLDER[type]}/${path.basename(dir)}`)) return [];
+      subfolders(path.join(root, PACK_FOLDER[type])).flatMap((dir) => {
+        if (skip.has(`${PACK_FOLDER[type]}/${path.basename(dir)}`)) return [];
         const pack = readPack(dir);
         return pack && pack !== 'unsupported' && pack.type === type ? [pack] : [];
       }),
@@ -135,8 +125,11 @@ export class AddonService {
   /** Installed packs without Mojang's. */
   private installed = () => this.packsIn(this.config.serverDir, new Set(shippedPacks(this.config.serverDir)));
 
+  /** Packs that are part of a world, without those the app makes for its pictures. */
+  private ownPacks = (world: string) => this.packsIn(this.worlds.dirOf(world), new Set(PACK_TYPES.map((type) => `${PACK_FOLDER[type]}/${PICTURES_PACK}`)));
+
   private find(id: string): Pack {
-    const pack = this.installed().find((p) => same(p.id, id));
+    const pack = this.installed().find((p) => samePack(p.id, id));
     if (!pack) throw notFound('This pack is not installed', 'pack_not_found');
     return pack;
   }
@@ -154,10 +147,13 @@ export class AddonService {
       world,
     });
     const names = this.worlds.names();
-    const ids = (world: string, type: PackType) => readEntries(this.worlds.dirOf(world), type).map((e) => e.pack_id.toLowerCase());
+    const ids = (world: string, type: PackType) => {
+      const hidden = picturePacks(this.worlds.dirOf(world));
+      return readEntries(this.worlds.dirOf(world), type).map((e) => e.pack_id.toLowerCase()).filter((id) => !hidden.includes(id));
+    };
     const packs = [
       ...this.installed().map((p) => dto(p, null)),
-      ...names.flatMap((world) => this.packsIn(this.worlds.dirOf(world)).map((p) => dto(p, world))),
+      ...names.flatMap((world) => this.ownPacks(world).map((p) => dto(p, world))),
     ];
     return {
       packs: packs.sort((a, b) => a.name.localeCompare(b.name)),
@@ -204,15 +200,19 @@ export class AddonService {
   setWorldPacks = (world: string, input: WorldPacksInput) =>
     this.worlds.exclusive(async () => {
       this.assertWorld(world);
-      const own = [...this.packsIn(this.worlds.dirOf(world)), ...this.installed()];
-      const next = PACK_TYPES.map((type) => {
+      const own = [...this.ownPacks(world), ...this.installed()];
+      // The page does not know about the packs for pictures.
+      const hidden = picturePacks(this.worlds.dirOf(world));
+      const next = PACK_TYPES.map((type): PackEntry[] => {
         const old = readEntries(this.worlds.dirOf(world), type);
-        return input[type].map((id) => {
-          const known = old.find((e) => same(e.pack_id, id));
-          const pack = own.find((p) => p.type === type && same(p.id, id));
+        const kept = old.filter((e) => hidden.includes(e.pack_id.toLowerCase()));
+        const chosen = input[type].filter((id) => !hidden.includes(id.toLowerCase())).map((id) => {
+          const known = old.find((e) => samePack(e.pack_id, id));
+          const pack = own.find((p) => p.type === type && samePack(p.id, id));
           if (!known && !pack) throw notFound('This pack is not installed', 'pack_not_found');
           return known ?? { pack_id: pack!.id, version: pack!.rawVersion };
         });
+        return [...kept, ...chosen];
       });
       PACK_TYPES.forEach((type, i) => this.writeEntries(world, type, next[i]!));
       this.publish();
@@ -225,12 +225,12 @@ export class AddonService {
   private writeEntries(world: string, type: PackType, entries: PackEntry[]) {
     const dir = this.worlds.dirOf(world);
     if (JSON.stringify(readEntries(dir, type)) === JSON.stringify(entries)) return;
-    writeList(entryFile(dir, type), entries);
+    writeEntries(dir, type, entries);
     if (this.bedrock.openWorld() === world) this.bedrock.needsRestart();
   }
 
   private worldsUsing = (id: string) =>
-    this.worlds.names().filter((world) => PACK_TYPES.some((type) => readEntries(this.worlds.dirOf(world), type).some((e) => same(e.pack_id, id))));
+    this.worlds.names().filter((world) => PACK_TYPES.some((type) => readEntries(this.worlds.dirOf(world), type).some((e) => samePack(e.pack_id, id))));
 
   /** Changes files of packs, with the server stopped if it uses one of them. */
   private async changePacks(ids: string[], work: () => Promise<void>, undo: () => Promise<void>) {
@@ -253,7 +253,7 @@ export class AddonService {
         if (world) {
           for (const { type, id, rawVersion } of packs) {
             const entries = readEntries(this.worlds.dirOf(world), type);
-            if (!entries.some((e) => same(e.pack_id, id))) this.writeEntries(world, type, [{ pack_id: id, version: rawVersion }, ...entries]);
+            if (!entries.some((e) => samePack(e.pack_id, id))) this.writeEntries(world, type, [{ pack_id: id, version: rawVersion }, ...entries]);
           }
         }
         this.publish();
@@ -317,7 +317,7 @@ export class AddonService {
             undos.push(() => fs.renameSync(away, dir));
           }
           const slug = pack.name.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'pack';
-          const target = path.join(this.config.serverDir, FOLDER[pack.type], `${slug}_${pack.id.slice(0, 8)}`);
+          const target = path.join(this.config.serverDir, PACK_FOLDER[pack.type], `${slug}_${pack.id.slice(0, 8)}`);
           fs.mkdirSync(path.dirname(target), { recursive: true });
           if (fs.existsSync(target)) throw conflict(`The folder ${path.basename(target)} exists already`);
           fs.renameSync(pack.dir, target);
@@ -325,8 +325,8 @@ export class AddonService {
           // Worlds name the exact version, and would go without the pack otherwise.
           for (const world of this.worldsUsing(pack.id)) {
             const entries = readEntries(this.worlds.dirOf(world), pack.type);
-            this.writeEntries(world, pack.type, entries.map((e) => (same(e.pack_id, pack.id) ? { ...e, version: pack.rawVersion } : e)));
-            undos.push(() => writeList(entryFile(this.worlds.dirOf(world), pack.type), entries));
+            this.writeEntries(world, pack.type, entries.map((e) => (samePack(e.pack_id, pack.id) ? { ...e, version: pack.rawVersion } : e)));
+            undos.push(() => writeEntries(this.worlds.dirOf(world), pack.type, entries));
           }
         }
       } catch (err) {
@@ -347,7 +347,7 @@ export class AddonService {
           [id],
           async () => {
             fs.renameSync(pack.dir, away);
-            for (const [world, entries] of before) this.writeEntries(world, pack.type, entries.filter((e) => !same(e.pack_id, id)));
+            for (const [world, entries] of before) this.writeEntries(world, pack.type, entries.filter((e) => !samePack(e.pack_id, id)));
           },
           async () => {
             fs.renameSync(away, pack.dir);

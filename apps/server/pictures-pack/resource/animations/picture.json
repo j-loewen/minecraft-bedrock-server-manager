@@ -1,0 +1,14 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "animation.bsm_pictures.hang": {
+      "loop": true,
+      "bones": {
+        "picture": {
+          "rotation": [0, "q.property('bsm_pictures:yaw') - q.body_y_rotation", 0],
+          "scale": ["q.property('bsm_pictures:width')", "q.property('bsm_pictures:height')", 1]
+        }
+      }
+    }
+  }
+}

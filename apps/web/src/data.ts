@@ -1,7 +1,8 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ActivityPage, AddonsDto, AllowlistAddInput, AllowlistRemoveInput, BackupSettings, ConnectionReport, CreateWorldInput, LogLine, PackLinkInput, PlayerLevel, PlayersDto, QuickActionsDto, ReplaceSettingsInput, RestartSchedule, RestartScheduleDto, ServerStatus, SettingsDto, SetupInput, ScriptConfigInput, UpdateSettings, UpdateSettingsInput, UpdatesDto, WorldOptionsDto, WorldOptionsInput, WorldPacksInput, WorldsDto } from '@bedrock/shared';
+import type { ActivityPage, AddonsDto, AllowlistAddInput, AllowlistRemoveInput, BackupSettings, ConnectionReport, CreateWorldInput, LogLine, PackLinkInput, PicturesDto, PlayerLevel, PlayersDto, QuickActionsDto, ReplaceSettingsInput, RestartSchedule, RestartScheduleDto, ServerStatus, SettingsDto, SetupInput, ScriptConfigInput, UpdateSettings, UpdateSettingsInput, UpdatesDto, WorldOptionsDto, WorldOptionsInput, WorldPacksInput, WorldsDto } from '@bedrock/shared';
 import { api, upload } from './api';
 import { useCan } from './auth';
+import { pictureName, preparePicture } from './lib/image';
 import { notifyError } from './lib/notify';
 
 export const keys = {
@@ -13,6 +14,7 @@ export const keys = {
   players: ['players'] as const,
   worlds: ['worlds'] as const,
   worldOptions: ['world-options'] as const,
+  pictures: ['pictures'] as const,
   addons: ['addons'] as const,
   updates: ['updates'] as const,
   activity: ['activity'] as const,
@@ -103,6 +105,33 @@ export const useUploadWorld = () =>
 export const useBackupSettings = () => useWorldWork((input: BackupSettings) => api('/api/backups/settings', 'PUT', input));
 export const useRestoreBackup = () => useWorldWork((id: string) => api(`${backupUrl(id)}/restore`, 'POST'));
 export const useDeleteBackup = () => useWorldWork((id: string) => api(backupUrl(id), 'DELETE'));
+
+export const picturesUrl = (world: string) => `${worldUrl(world)}/pictures`;
+export const usePictures = (world: string) =>
+  useQuery({ queryKey: [...keys.pictures, world], queryFn: () => api<PicturesDto>(picturesUrl(world)) });
+
+/** A change that answers with the pictures of the world. */
+function usePictureWork<Input extends { world: string }>(work: (input: Input) => Promise<PicturesDto>, onError?: (err: unknown) => void) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: work,
+    onSuccess: (data, { world }) => {
+      // An answer from before the change must not come after it.
+      void qc.cancelQueries({ queryKey: keys.pictures });
+      qc.setQueryData([...keys.pictures, world], data);
+    },
+    onError,
+  });
+}
+
+export const useSetPictures = () => usePictureWork(({ world, on }: { world: string; on: boolean }) => api<PicturesDto>(picturesUrl(world), 'PUT', { on }), notifyError);
+/** Errors are left to the caller, which sends several files. */
+export const useAddPicture = () =>
+  usePictureWork(async ({ world, file }: { world: string; file: File }) =>
+    upload<PicturesDto>(`${picturesUrl(world)}/upload?${new URLSearchParams({ name: pictureName(file) })}`, await preparePicture(file), () => undefined));
+export const useRenamePicture = () =>
+  usePictureWork(({ world, id, name }: { world: string; id: number; name: string }) => api<PicturesDto>(`${picturesUrl(world)}/${id}`, 'PATCH', { name }), notifyError);
+export const useDeletePicture = () => usePictureWork(({ world, id }: { world: string; id: number }) => api<PicturesDto>(`${picturesUrl(world)}/${id}`, 'DELETE'), notifyError);
 
 export function useAddons() {
   const can = useCan();

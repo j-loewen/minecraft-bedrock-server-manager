@@ -51,6 +51,7 @@ fs.writeFileSync(
   JSON.stringify({ name: 'bedrock-server', private: true, type: 'module', dependencies: runtimeDeps }, null, 2) + '\n',
 );
 fs.cpSync('drizzle', 'dist/drizzle', { recursive: true });
+fs.cpSync('pictures-pack', 'dist/pictures-pack', { recursive: true });
 
 const web = path.resolve('../web/dist');
 if (fs.existsSync(path.join(web, 'index.html'))) {

@@ -1,0 +1,3 @@
+item.bsm_pictures:frame=Picture Frame
+entity.bsm_pictures:picture.name=Picture
+action.interact.bsm_pictures=Change picture

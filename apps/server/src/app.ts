@@ -8,6 +8,7 @@ import { sql } from 'drizzle-orm';
 import { APP_ID } from '@bedrock/shared';
 import { purgeExpiredSessions } from './auth/sessions';
 import { AddonService } from './bedrock/addons';
+import { PictureService } from './bedrock/pictures';
 import { BedrockService } from './bedrock/service';
 import { UpdateService } from './bedrock/updates';
 import { WorldService } from './bedrock/worlds';
@@ -23,6 +24,7 @@ import { adminRoutes } from './routes/admin';
 import { authRoutes } from './routes/auth';
 import { liveRoutes } from './routes/live';
 import { meRoutes } from './routes/me';
+import { pictureRoutes } from './routes/pictures';
 import { playerRoutes } from './routes/players';
 import { serverRoutes } from './routes/server';
 import { settingsRoutes } from './routes/settings';
@@ -94,6 +96,7 @@ export async function buildApp(config: AppConfig, db: Db) {
   app.decorate('bedrock', bedrock);
   const worlds = new WorldService(config, db, live, bedrock, app.log, activity);
   app.decorate('worlds', worlds);
+  const pictures = new PictureService(config, bedrock, worlds);
   const updates = new UpdateService(config, db, live, bedrock, worlds, app.log, activity);
   app.decorate('updates', updates);
   const schedule = new RestartScheduler(db, live, bedrock, activity, app.log);
@@ -126,6 +129,7 @@ export async function buildApp(config: AppConfig, db: Db) {
   await app.register(addonRoutes, { config, addons: new AddonService(config, db, live, bedrock, worlds) });
   await app.register(updateRoutes, { updates });
   await app.register(worldRoutes, { config, worlds });
+  await app.register(pictureRoutes, { pictures });
   await app.register(liveRoutes, { db, config });
 
   const webDist = config.webDist;

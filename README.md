@@ -2,7 +2,7 @@
 
 A Minecraft Bedrock Dedicated Server with a web UI, in one Docker container.
 
-> Features: set-up, start/stop, live console with quick actions, settings, players (allowlist, permission levels, kick), worlds and backups, add-ons, updates, scheduled restarts, activity log, connection check, users with permissions.
+> Features: set-up, start/stop, live console with quick actions, settings, players (allowlist, permission levels, kick), worlds and backups, add-ons, own pictures on walls, updates, scheduled restarts, activity log, connection check, users with permissions.
 
 ## Start
 
@@ -64,6 +64,16 @@ Backups do not stop the server. By default one is made every day if someone has 
 ## Add-ons
 
 The Add-ons page has the behavior and resource packs on the server, for all worlds. It takes `.mcaddon`, `.mcpack` and `.zip` files, and can remember the web page of each pack, to look for updates there. The Add-ons tab in a world's options switches packs on for that world and sets their order; uploading there does both. Downloaded worlds and backups contain the list of packs a world uses, but not the packs themselves. Only install add-ons you trust.
+
+## Pictures
+
+The Pictures tab in a world's options puts your own images (PNG, JPEG) on the walls of that world. Switch it on, add images, and restart the server. In the game, craft a Picture Frame (8 sticks around a piece of paper), use it on a wall, and choose a picture and its size, up to 16 blocks. Tap a picture to change it, hit it to take it down. Pictures have no border, and transparent parts of a PNG stay transparent. Everyone who can build can do this; no experiments are needed.
+
+- Players see the pictures only with the server's resource pack, which they are offered when they join.
+- Pictures hang on walls only, not on floors or ceilings. Only the middle of a large one reacts to taps and hits.
+- They stay when the wall behind them is removed, and `/kill @e` removes them too.
+- The images are in the world's folder, so its backups, downloads and copies contain them. Images are made smaller (1024 pixels) and lose hidden data such as the place a photo was taken.
+- Switching the feature off can remove the pictures that hang in the world for good. A backup is made first.
 
 ## Updates
 

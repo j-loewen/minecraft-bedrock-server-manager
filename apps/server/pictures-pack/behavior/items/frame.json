@@ -1,0 +1,15 @@
+{
+  "format_version": "1.21.90",
+  "minecraft:item": {
+    "description": {
+      "identifier": "bsm_pictures:frame",
+      "menu_category": { "category": "construction" }
+    },
+    "components": {
+      "minecraft:icon": "bsm_pictures_frame",
+      "minecraft:display_name": { "value": "item.bsm_pictures:frame" },
+      "minecraft:max_stack_size": 64,
+      "bsm_pictures:hang": {}
+    }
+  }
+}
