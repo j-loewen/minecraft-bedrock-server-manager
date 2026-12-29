@@ -1,0 +1,26 @@
+{
+  "format_version": "1.8.0",
+  "render_controllers": {
+    "controller.render.bsm_plans.mark": {
+      "arrays": {
+        "textures": {
+          "Array.kinds": [
+            "Texture.wrong",
+            "Texture.turned",
+            "Texture.extra"
+          ]
+        }
+      },
+      "geometry": "Geometry.default",
+      "materials": [
+        {
+          "*": "Material.default"
+        }
+      ],
+      "textures": [
+        "Array.kinds[q.property('bsm_plans:kind')]"
+      ],
+      "ignore_lighting": true
+    }
+  }
+}

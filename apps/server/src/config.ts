@@ -18,6 +18,8 @@ export interface AppConfig {
   eulaAccepted: boolean;
   /** Where to get the server archive instead of asking Mojang: http(s) address or file path. */
   bdsDownloadUrl: string | undefined;
+  /** Where to get the textures of blocks instead of Mojang's examples: http(s) address or folder. Only for development and tests. */
+  texturesUrl: string | undefined;
   /** Program and arguments of the Minecraft server; only changed for development and tests. */
   bdsCommand: string[];
   /** Largest world that can be uploaded (bytes); unpacked it may be four times as large. */
@@ -57,6 +59,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     trustProxy: bool(env.TRUST_PROXY, false),
     eulaAccepted: bool(env.EULA, false),
     bdsDownloadUrl: env.BDS_DOWNLOAD_URL?.trim() || undefined,
+    texturesUrl: env.TEXTURES_URL?.trim() || undefined,
     bdsCommand: env.BDS_COMMAND ? (JSON.parse(env.BDS_COMMAND) as string[]) : ['./bedrock_server'],
     maxUploadBytes: Math.max(1, int(env.MAX_UPLOAD_GB, 8)) * 1024 ** 3,
     stopTimeoutMs: int(env.STOP_TIMEOUT_MS, 45_000),

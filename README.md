@@ -2,7 +2,7 @@
 
 A Minecraft Bedrock Dedicated Server with a web UI, in one Docker container.
 
-> Features: set-up, start/stop, live console with quick actions, settings, players (allowlist, permission levels, kick), worlds and backups, add-ons, own pictures on walls, updates, scheduled restarts, activity log, connection check, users with permissions.
+> Features: set-up, start/stop, live console with quick actions, settings, players (allowlist, permission levels, kick), worlds and backups, add-ons, own pictures on walls, building plans with a preview in the game, updates, scheduled restarts, activity log, connection check, users with permissions.
 
 ## Start
 
@@ -65,15 +65,30 @@ Backups do not stop the server. By default one is made every day if someone has 
 
 The Add-ons page has the behavior and resource packs on the server, for all worlds. It takes `.mcaddon`, `.mcpack` and `.zip` files, and can remember the web page of each pack, to look for updates there. The Add-ons tab in a world's options switches packs on for that world and sets their order; uploading there does both. Downloaded worlds and backups contain the list of packs a world uses, but not the packs themselves. Only install add-ons you trust.
 
-## Pictures
+## Features
 
-The Pictures tab in a world's options puts your own images (PNG, JPEG) on the walls of that world. Switch it on, add images, and restart the server. In the game, craft a Picture Frame (8 sticks around a piece of paper), use it on a wall, and choose a picture and its size, up to 16 blocks. Tap a picture to change it, hit it to take it down. Pictures have no border, and transparent parts of a PNG stay transparent. Everyone who can build can do this; no experiments are needed.
+The Features tab in a world's options has what the app itself can add to a world. Each feature has its own switch. Their menus in the game need a Minecraft server of version 1.26.70 or newer; the Updates page installs it.
+
+### Picture frames
+
+Your own images (PNG, JPEG) on the walls of a world. Switch it on, add images, and restart the server. In the game, craft a Picture Frame (8 sticks around a piece of paper), use it on a wall, and choose a picture and its size, up to 16 blocks. Tap a picture to change it, hit it to take it down. Pictures have no border, and transparent parts of a PNG stay transparent. Everyone who can build can do this; no experiments are needed.
 
 - Players see the pictures only with the server's resource pack, which they are offered when they join.
 - Pictures hang on walls only, not on floors or ceilings. Only the middle of a large one reacts to taps and hits.
 - They stay when the wall behind them is removed, and `/kill @e` removes them too.
 - The images are in the world's folder, so its backups, downloads and copies contain them. Images are made smaller (1024 pixels) and lose hidden data such as the place a photo was taken.
 - Switching the feature off can remove the pictures that hang in the world for good. A backup is made first.
+
+### Building plans
+
+Like Litematica on Java, but for everyone who joins, without a mod: players see a build as a see-through preview and build it block by block. Switch it on, add `.mcstructure` files (from a structure block in Bedrock) or `.litematic` files (from Litematica in Java), and restart the server. In the game, craft a Building Plan (paper and blue dye) and use it where the build should be. Use it again for its menu: move and turn the preview, show single layers, see which materials are still missing, and choose whether everyone or only you see it. Wrong blocks near you are marked in red, blocks that look the wrong way in orange. Nothing is ever placed for you.
+
+- Players see previews only with the server's resource pack, which they are offered when they join. Every plan makes that download larger.
+- The first time a block is needed, its texture is downloaded from [Mojang's examples](https://github.com/Mojang/bedrock-samples), so adding a plan needs an internet connection.
+- Java blocks are translated to Bedrock. The few that Bedrock doesn't have are shown as plain blocks. Redstone from Java often works differently in Bedrock, even if every block is right.
+- Contents of chests, entities (such as item frames) and water inside of other blocks are not shown. Some shapes are simplified.
+- A plan has at most 256 × 384 × 256 blocks. Of large ones, only the parts near players are shown.
+- Tables of block names and shapes: [GeyserMC/mappings](https://github.com/GeyserMC/mappings) (MIT).
 
 ## Updates
 

@@ -16,6 +16,7 @@ import { seenPlayers } from '../services/seen-players';
 import type { ActivityLog } from '../services/activity';
 import { getSetting, setSetting } from '../services/settings';
 import { PICTURES_DIR, PICTURES_PACK } from './pictures';
+import { PLANS_DIR, PLANS_PACK } from './plans';
 import { changeLevel, describeLevel, levelFile, readLevel, serializeLevel, summarizeLevel } from './level-dat';
 import type { BedrockService, SavedFile } from './service';
 
@@ -26,7 +27,7 @@ const PARTIAL = '.partial-';
 const CHECK_EVERY_MS = 5 * 60_000;
 
 /** Made by the app: Minecraft need not list them among a world's files. */
-const APP_FOLDERS = [PICTURES_DIR, `behavior_packs/${PICTURES_PACK}`, `resource_packs/${PICTURES_PACK}`];
+const APP_FOLDERS = [PICTURES_DIR, PLANS_DIR, ...[PICTURES_PACK, PLANS_PACK].flatMap((pack) => [`behavior_packs/${pack}`, `resource_packs/${pack}`])];
 
 const NOTHING_KNOWN = { gameMode: null, difficulty: null, noAchievements: null };
 

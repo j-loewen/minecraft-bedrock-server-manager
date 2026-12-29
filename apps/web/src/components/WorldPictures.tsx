@@ -1,32 +1,19 @@
 import { useState } from 'react';
-import { Link } from '@tanstack/react-router';
-import { ActionIcon, Alert, Anchor, Badge, Button, Card, FileButton, Group, Image, Loader, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core';
-import { IconTrash, IconUpload } from '@tabler/icons-react';
+import { ActionIcon, Badge, Button, FileButton, Group, Image, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
+import { IconPhoto, IconTrash, IconUpload } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { PICTURES_MAX_PIXELS, type PictureDto, type PicturesDto } from '@bedrock/shared';
-import { errorMessage } from '../api';
-import { picturesUrl, useAddons, useAddPicture, useDeletePicture, usePictures, useRenamePicture, useSetPictures } from '../data';
+import { picturesUrl, useAddPicture, useDeletePicture, useRenamePicture, useSetPictures } from '../data';
 import { notifyError, notifyOk } from '../lib/notify';
-import { ask, RestartNotice } from './RestartNotice';
-
-/** The script modules that the picture frames use. */
-const MODULES = ['@minecraft/server', '@minecraft/server-ui'];
+import { FeaturePanel } from './FeaturePanel';
+import { ask } from './RestartNotice';
 
 /** Images that players can hang on walls in this world. Saved at once. */
-export function WorldPictures({ name }: { name: string }) {
-  const pictures = usePictures(name);
-  if (!pictures.data) return pictures.isError ? <Alert color="red">{errorMessage(pictures.error)}</Alert> : <Loader />;
-  return <Pictures world={name} data={pictures.data} />;
-}
-
-function Pictures({ world, data: { on, pictures } }: { world: string; data: PicturesDto }) {
+export function WorldPictures({ world, data: { on, pictures }, onOpen }: { world: string; data: PicturesDto; onOpen: () => void }) {
   const { t } = useTranslation();
-  const addons = useAddons().data;
   const setOn = useSetPictures();
   const add = useAddPicture();
   const [left, setLeft] = useState(0);
-  const missing = addons ? MODULES.filter((m) => !addons.allowedModules.includes(m)) : [];
-  const active = addons?.worlds.some((w) => w.world === world && w.active);
   const used = Math.ceil((pictures.reduce((sum, p) => sum + p.width * p.height, 0) / PICTURES_MAX_PIXELS) * 100);
 
   const send = async (files: File[]) => {
@@ -42,44 +29,34 @@ function Pictures({ world, data: { on, pictures } }: { world: string; data: Pict
   };
 
   return (
-    <Stack>
-      {active && <RestartNotice />}
-      <Card withBorder>
-        <Stack gap="sm">
-          <Switch
-            label={t('pictures.on')}
-            description={t('pictures.onHint')}
-            checked={on}
-            disabled={setOn.isPending}
-            onChange={() => (!on || ask(t('pictures.confirmOff'))) && setOn.mutate({ world, on: !on })}
-          />
-          {on && <Text size="sm">{t('pictures.howTo')}</Text>}
-          {on && <Text size="xs" c="dimmed">{t('pictures.packHint')}</Text>}
-          {on && missing.length > 0 && (
-            <Text size="xs" c="orange">{t('addons.needsModules', { names: missing.join(', ') })} <Anchor component={Link} to="/addons" size="xs">{t('addons.toScripts')}</Anchor></Text>
-          )}
-        </Stack>
-      </Card>
-      <Card withBorder>
-        <Group justify="space-between" wrap="nowrap" mb="md">
-          <Text size="sm" c="dimmed">{t('pictures.hint')}</Text>
-          <FileButton multiple accept="image/png,image/jpeg" onChange={(files) => void send(files)}>
-            {(props) => <Button {...props} style={{ flexShrink: 0 }} leftSection={<IconUpload size={16} />} loading={left > 0}>{t('pictures.add')}</Button>}
-          </FileButton>
-        </Group>
-        {left > 0 && <Text size="sm" mb="md">{t('pictures.uploading', { count: left })}</Text>}
-        {pictures.length === 0 ? (
-          <Text size="sm">{t('pictures.none')}</Text>
-        ) : (
-          <>
-            <SimpleGrid cols={{ base: 2, xs: 3, sm: 4 }} spacing="md">
-              {pictures.map((picture) => <PictureCard key={picture.id} world={world} picture={picture} />)}
-            </SimpleGrid>
-            <Badge mt="md" variant="light" color={used > 90 ? 'orange' : 'gray'}>{t('pictures.space', { percent: used })}</Badge>
-          </>
-        )}
-      </Card>
-    </Stack>
+    <FeaturePanel
+      id="pictures"
+      icon={<IconPhoto size={22} />}
+      title={t('pictures.title')}
+      hint={t('pictures.onHint')}
+      on={on}
+      saving={setOn.isPending}
+      onSwitch={() => (!on || ask(t('pictures.confirmOff'))) && setOn.mutate({ world, on: !on }, { onSuccess: () => !on && onOpen() })}
+    >
+      <Text size="sm" mb="md">{t('pictures.howTo')}</Text>
+      <Group justify="space-between" wrap="nowrap" mb="md">
+        <Text size="sm" c="dimmed">{t('pictures.hint')}</Text>
+        <FileButton multiple accept="image/png,image/jpeg" onChange={(files) => void send(files)}>
+          {(props) => <Button {...props} style={{ flexShrink: 0 }} leftSection={<IconUpload size={16} />} loading={left > 0}>{t('pictures.add')}</Button>}
+        </FileButton>
+      </Group>
+      {left > 0 && <Text size="sm" mb="md">{t('pictures.uploading', { count: left })}</Text>}
+      {pictures.length === 0 ? (
+        <Text size="sm">{t('pictures.none')}</Text>
+      ) : (
+        <>
+          <SimpleGrid cols={{ base: 2, xs: 3, sm: 4 }} spacing="md">
+            {pictures.map((picture) => <PictureCard key={picture.id} world={world} picture={picture} />)}
+          </SimpleGrid>
+          <Badge mt="md" variant="light" color={used > 90 ? 'orange' : 'gray'}>{t('pictures.space', { percent: used })}</Badge>
+        </>
+      )}
+    </FeaturePanel>
   );
 }
 

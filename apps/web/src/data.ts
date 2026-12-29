@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ActivityPage, AddonsDto, AllowlistAddInput, AllowlistRemoveInput, BackupSettings, ConnectionReport, CreateWorldInput, LogLine, PackLinkInput, PicturesDto, PlayerLevel, PlayersDto, QuickActionsDto, ReplaceSettingsInput, RestartSchedule, RestartScheduleDto, ServerStatus, SettingsDto, SetupInput, ScriptConfigInput, UpdateSettings, UpdateSettingsInput, UpdatesDto, WorldOptionsDto, WorldOptionsInput, WorldPacksInput, WorldsDto } from '@bedrock/shared';
+import type { ActivityPage, AddonsDto, AllowlistAddInput, AllowlistRemoveInput, BackupSettings, ConnectionReport, CreateWorldInput, LogLine, PackLinkInput, PicturesDto, PlanContentsDto, PlansDto, PlayerLevel, PlayersDto, QuickActionsDto, ReplaceSettingsInput, RestartSchedule, RestartScheduleDto, ServerStatus, SettingsDto, SetupInput, ScriptConfigInput, UpdateSettings, UpdateSettingsInput, UpdatesDto, WorldOptionsDto, WorldOptionsInput, WorldPacksInput, WorldsDto } from '@bedrock/shared';
 import { api, upload } from './api';
 import { useCan } from './auth';
 import { pictureName, preparePicture } from './lib/image';
@@ -15,6 +15,7 @@ export const keys = {
   worlds: ['worlds'] as const,
   worldOptions: ['world-options'] as const,
   pictures: ['pictures'] as const,
+  plans: ['plans'] as const,
   addons: ['addons'] as const,
   updates: ['updates'] as const,
   activity: ['activity'] as const,
@@ -110,28 +111,41 @@ export const picturesUrl = (world: string) => `${worldUrl(world)}/pictures`;
 export const usePictures = (world: string) =>
   useQuery({ queryKey: [...keys.pictures, world], queryFn: () => api<PicturesDto>(picturesUrl(world)) });
 
-/** A change that answers with the pictures of the world. */
-function usePictureWork<Input extends { world: string }>(work: (input: Input) => Promise<PicturesDto>, onError?: (err: unknown) => void) {
+/** A change of a feature that answers with everything it has in the world. */
+function useFeatureWork<Input extends { world: string }, Data>(key: readonly string[], work: (input: Input) => Promise<Data>, onError?: (err: unknown) => void) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: work,
     onSuccess: (data, { world }) => {
       // An answer from before the change must not come after it.
-      void qc.cancelQueries({ queryKey: keys.pictures });
-      qc.setQueryData([...keys.pictures, world], data);
+      void qc.cancelQueries({ queryKey: key });
+      qc.setQueryData([...key, world], data);
     },
     onError,
   });
 }
 
-export const useSetPictures = () => usePictureWork(({ world, on }: { world: string; on: boolean }) => api<PicturesDto>(picturesUrl(world), 'PUT', { on }), notifyError);
+export const useSetPictures = () => useFeatureWork(keys.pictures, ({ world, on }: { world: string; on: boolean }) => api<PicturesDto>(picturesUrl(world), 'PUT', { on }), notifyError);
 /** Errors are left to the caller, which sends several files. */
 export const useAddPicture = () =>
-  usePictureWork(async ({ world, file }: { world: string; file: File }) =>
+  useFeatureWork(keys.pictures, async ({ world, file }: { world: string; file: File }) =>
     upload<PicturesDto>(`${picturesUrl(world)}/upload?${new URLSearchParams({ name: pictureName(file) })}`, await preparePicture(file), () => undefined));
 export const useRenamePicture = () =>
-  usePictureWork(({ world, id, name }: { world: string; id: number; name: string }) => api<PicturesDto>(`${picturesUrl(world)}/${id}`, 'PATCH', { name }), notifyError);
-export const useDeletePicture = () => usePictureWork(({ world, id }: { world: string; id: number }) => api<PicturesDto>(`${picturesUrl(world)}/${id}`, 'DELETE'), notifyError);
+  useFeatureWork(keys.pictures, ({ world, id, name }: { world: string; id: number; name: string }) => api<PicturesDto>(`${picturesUrl(world)}/${id}`, 'PATCH', { name }), notifyError);
+export const useDeletePicture = () => useFeatureWork(keys.pictures, ({ world, id }: { world: string; id: number }) => api<PicturesDto>(`${picturesUrl(world)}/${id}`, 'DELETE'), notifyError);
+
+const plansUrl = (world: string) => `${worldUrl(world)}/plans`;
+export const usePlans = (world: string) => useQuery({ queryKey: [...keys.plans, world], queryFn: () => api<PlansDto>(plansUrl(world)) });
+export const usePlanContents = (world: string, id: number) =>
+  useQuery({ queryKey: [...keys.plans, world, id], queryFn: () => api<PlanContentsDto>(`${plansUrl(world)}/${id}/contents`), staleTime: Infinity });
+export const useSetPlans = () => useFeatureWork(keys.plans, ({ world, on }: { world: string; on: boolean }) => api<PlansDto>(plansUrl(world), 'PUT', { on }), notifyError);
+/** Errors are left to the caller, which sends several files. */
+export const useAddPlan = () =>
+  useFeatureWork(keys.plans, ({ world, file }: { world: string; file: File }) =>
+    upload<PlansDto>(`${plansUrl(world)}/upload?${new URLSearchParams({ name: pictureName(file) })}`, file, () => undefined));
+export const useRenamePlan = () =>
+  useFeatureWork(keys.plans, ({ world, id, name }: { world: string; id: number; name: string }) => api<PlansDto>(`${plansUrl(world)}/${id}`, 'PATCH', { name }), notifyError);
+export const useDeletePlan = () => useFeatureWork(keys.plans, ({ world, id }: { world: string; id: number }) => api<PlansDto>(`${plansUrl(world)}/${id}`, 'DELETE'), notifyError);
 
 export function useAddons() {
   const can = useCan();

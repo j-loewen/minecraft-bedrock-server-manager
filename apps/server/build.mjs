@@ -52,6 +52,7 @@ fs.writeFileSync(
 );
 fs.cpSync('drizzle', 'dist/drizzle', { recursive: true });
 fs.cpSync('pictures-pack', 'dist/pictures-pack', { recursive: true });
+fs.cpSync('plans', 'dist/plans', { recursive: true });
 
 const web = path.resolve('../web/dist');
 if (fs.existsSync(path.join(web, 'index.html'))) {

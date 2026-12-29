@@ -1,9 +1,9 @@
 // Picture frames: hanging them on walls, the menu, and taking them down. Runs inside Minecraft.
 // The names "bsm_pictures:…" are stored in worlds: never change one.
 import { EntityComponentTypes, EquipmentSlot, GameMode, ItemStack, Player, system, world } from '@minecraft/server';
-import { ActionFormData, ModalFormData } from '@minecraft/server-ui';
-// Made by the app: [{ id, name, width, height, icon }]
-import { pictures } from './pictures.js';
+import { CustomForm, ObservableNumber } from '@minecraft/server-ui';
+// Made by the app: [{ id, name, width, height, icon }], and the id of the resource pack with the icons
+import { pack, pictures } from './pictures.js';
 
 const FRAME = 'bsm_pictures:frame';
 const PICTURE = 'bsm_pictures:picture';
@@ -54,9 +54,8 @@ function blockOf(entity) {
   };
 }
 
-/** Shows a picture with its longer side `size` blocks long. */
-function show(entity, picture, size) {
-  const block = blockOf(entity);
+/** Shows a picture at a block, with its longer side `size` blocks long. */
+function show(entity, block, picture, size) {
   const wall = wallOf(get(entity, 'yaw'));
   const longer = Math.max(picture.width, picture.height);
   const width = Math.max(0.01, (size * picture.width) / longer);
@@ -70,42 +69,37 @@ function show(entity, picture, size) {
 const sizeOf = (entity) => Math.min(MAX_SIZE, Math.max(1, Math.round(Math.max(get(entity, 'width'), get(entity, 'height')))));
 const pictureOf = (entity) => pictures.find((p) => p.id === get(entity, 'picture'));
 
+/** Shows a form that `build` fills, until the player closes it or `choose` is called. Returns what was chosen, or undefined. */
+async function ask(player, title, build) {
+  let chosen;
+  const form = new CustomForm(player, title);
+  build(form, (value) => {
+    chosen = value;
+    if (form.isShowing()) form.close();
+  });
+  await form.closeButton().show();
+  return chosen;
+}
+
 /** Returns the picture a player picks, or undefined. */
 async function pick(player) {
   for (let page = 0; ; ) {
-    const shown = pictures.slice(page * PER_PAGE, (page + 1) * PER_PAGE);
-    const more = pictures.length > (page + 1) * PER_PAGE;
-    const form = new ActionFormData().title('Choose a picture');
-    if (!pictures.length) form.body('There are no pictures yet. They are added on the web page of this server.');
-    for (const { name, icon } of shown) form.button(name, icon);
-    if (more) form.button('More pictures');
-    if (page) form.button('Back');
-    // A form needs a button.
-    if (!pictures.length) form.button('OK');
-    const { canceled, selection } = await form.show(player);
-    if (canceled || selection === undefined || !pictures.length) return undefined;
-    if (selection < shown.length) return shown[selection];
-    page += more && selection === shown.length ? 1 : -1;
+    const chosen = await ask(player, 'Choose a picture', (form, choose) => {
+      if (!pictures.length) form.label('There are no pictures yet. They are added on the web page of this server.');
+      for (const picture of pictures.slice(page * PER_PAGE, (page + 1) * PER_PAGE)) {
+        form.button(picture.name, () => choose(picture), { imageDetails: { imagePackId: pack, imageSrc: picture.icon } });
+      }
+      const pages = Math.ceil(pictures.length / PER_PAGE);
+      if (pages < 2) return;
+      form.divider().label(`Page ${page + 1} of ${pages}`);
+      form.multiButtonRow([
+        { label: 'Back', onClick: () => choose(page - 1), options: { disabled: page === 0 } },
+        { label: 'Next', onClick: () => choose(page + 1), options: { disabled: page === pages - 1 } },
+      ]);
+    });
+    if (typeof chosen !== 'number') return chosen;
+    page = chosen;
   }
-}
-
-async function askSize(player, size) {
-  const { canceled, formValues } = await new ModalFormData().title('Size').slider('Longer side, in blocks', 1, MAX_SIZE, { defaultValue: size, valueStep: 1 }).show(player);
-  return canceled ? undefined : Number(formValues?.[0]);
-}
-
-async function choosePicture(player, entity) {
-  const isNew = !pictureOf(entity);
-  const picture = await pick(player);
-  if (!picture || !entity.isValid) return;
-  show(entity, picture, sizeOf(entity));
-  if (isNew) await chooseSize(player, entity);
-}
-
-async function chooseSize(player, entity) {
-  const size = await askSize(player, sizeOf(entity));
-  const picture = entity.isValid ? pictureOf(entity) : undefined;
-  if (size && picture) show(entity, picture, size);
 }
 
 function takeDown(player, entity) {
@@ -117,12 +111,29 @@ function takeDown(player, entity) {
 }
 
 async function menu(player, entity) {
-  if (!pictureOf(entity)) return choosePicture(player, entity);
-  const { selection } = await new ActionFormData().title('Picture').button('Change the picture').button('Change the size').button('Take it down').show(player);
-  if (!entity.isValid) return;
-  if (selection === 0) await choosePicture(player, entity);
-  else if (selection === 1) await chooseSize(player, entity);
-  else if (selection === 2) takeDown(player, entity);
+  for (;;) {
+    // What was set can only be read in the next tick.
+    await system.waitTicks(1);
+    if (!entity.isValid) return;
+    const block = blockOf(entity);
+    if (pictureOf(entity)) {
+      const size = new ObservableNumber(sizeOf(entity), { clientWritable: true });
+      // The picture on the wall changes while the slider moves.
+      size.subscribe((value) => {
+        const picture = entity.isValid ? pictureOf(entity) : undefined;
+        if (picture) show(entity, block, picture, Math.min(MAX_SIZE, Math.max(1, Math.round(value))));
+      });
+      const action = await ask(player, pictureOf(entity).name, (form, choose) => {
+        form.slider('Longer side, in blocks', size, 1, MAX_SIZE, { step: 1 });
+        form.divider().button('Change the picture', () => choose('change')).button('Take it down', () => choose('remove'));
+      });
+      if (action === 'remove') takeDown(player, entity);
+      if (action !== 'change') return;
+    }
+    const picture = await pick(player);
+    if (!picture || !entity.isValid) return;
+    show(entity, block, picture, sizeOf(entity));
+  }
 }
 
 /** One menu per player at a time. */
@@ -156,7 +167,7 @@ function hang(player, block, face) {
       hands.setEquipment(EquipmentSlot.Mainhand, last ? undefined : item);
     }
   }
-  void withMenu(player, () => choosePicture(player, entity));
+  void withMenu(player, () => menu(player, entity));
 }
 
 system.beforeEvents.startup.subscribe(({ itemComponentRegistry }) => {

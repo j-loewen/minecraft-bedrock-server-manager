@@ -9,6 +9,7 @@ export * from './worlds';
 export * from './world-options';
 export * from './addons';
 export * from './pictures';
+export * from './plans';
 export * from './updates';
 export * from './activity';
 export * from './schedule';

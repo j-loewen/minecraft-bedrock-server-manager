@@ -6,5 +6,6 @@
 *.bmp binary
 *.webp binary
 *.jar binary
+*.gz binary
 # Windows needs CRLF in batch files.
 *.bat text eol=crlf

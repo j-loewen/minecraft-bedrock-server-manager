@@ -1,0 +1,9 @@
+{
+  "resource_pack_name": "bsm_plans",
+  "texture_name": "atlas.items",
+  "texture_data": {
+    "bsm_plans_plan": {
+      "textures": "textures/bsm_plans/plan"
+    }
+  }
+}

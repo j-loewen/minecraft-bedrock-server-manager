@@ -1,0 +1,32 @@
+{
+  "format_version": "1.10.0",
+  "minecraft:client_entity": {
+    "description": {
+      "identifier": "bsm_plans:mark",
+      "materials": {
+        "default": "entity_alphablend"
+      },
+      "textures": {
+        "wrong": "textures/bsm_plans/wrong",
+        "turned": "textures/bsm_plans/turned",
+        "extra": "textures/bsm_plans/extra"
+      },
+      "geometry": {
+        "default": "geometry.bsm_plans.mark"
+      },
+      "animations": {
+        "turn": "animation.bsm_plans.mark"
+      },
+      "scripts": {
+        "animate": [
+          "turn"
+        ]
+      },
+      "render_controllers": [
+        {
+          "controller.render.bsm_plans.mark": "q.property('bsm_plans:shown')"
+        }
+      ]
+    }
+  }
+}

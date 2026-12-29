@@ -8,6 +8,7 @@ import type { AppConfig } from '../src/config';
 import { imageInfo } from '../src/lib/image-size';
 import { extractZip } from '../src/lib/zip';
 import { client, makeApp, SETUP, waitForState } from './helpers';
+import { fakeForms, type Answer } from './forms';
 
 /** The start of an image: enough for its size, which is all the server looks at. */
 function png(width: number, height: number): Buffer {
@@ -187,8 +188,10 @@ describe('picture frames', () => {
 describe('the script of the picture frames', () => {
   const handlers: Record<string, (event: unknown) => void> = {};
   /** What the player answers to the forms, in turn. */
-  const answers: object[] = [];
+  const answers: Answer[] = [];
   const on = (name: string) => ({ subscribe: (handler: (event: unknown) => void) => (handlers[name] = handler) });
+  const late: (() => void)[] = [];
+  const tick = async () => late.splice(0).forEach((work) => work());
   class Player {
     typeId = 'minecraft:player';
     id = 'p';
@@ -205,7 +208,8 @@ describe('the script of the picture frames', () => {
     constructor(public location: { x: number; y: number; z: number }) {}
     dimension = dimension;
     getProperty = (key: string) => this.props[key];
-    setProperty = (key: string, value: number) => (this.props[key] = value);
+    // As in the game: it can be read one tick later.
+    setProperty = (key: string, value: number) => late.push(() => (this.props[key] = value));
     setRotation = ({ y }: { y: number }) => (this.yaw = y);
     teleport = (location: typeof this.location, { rotation }: { rotation: { y: number } }) => {
       this.location = location;
@@ -223,14 +227,7 @@ describe('the script of the picture frames', () => {
     },
     spawnItem: (item: unknown) => items.push(item),
   };
-  class Form {
-    title = () => this;
-    body = () => this;
-    button = () => this;
-    slider = () => this;
-    show = async () => answers.shift() ?? { canceled: true };
-  }
-  const settle = () => new Promise((r) => setTimeout(r, 5));
+  const settle = () => new Promise((r) => setTimeout(r, 5)).then(tick);
 
   it('hangs, changes and takes down pictures', async () => {
     let use: (event: unknown) => void = () => undefined;
@@ -242,12 +239,12 @@ describe('the script of the picture frames', () => {
         constructor(public typeId: string, public amount: number) {}
       },
       Player,
-      system: { beforeEvents: { startup: on('startup') }, run: (work: () => void) => work() },
+      system: { beforeEvents: { startup: on('startup') }, run: (work: () => void) => work(), waitTicks: tick },
       world: { afterEvents: { playerInteractWithEntity: on('interact'), entityHitEntity: on('hit') } },
     }));
-    vi.doMock('@minecraft/server-ui', () => ({ ActionFormData: Form, ModalFormData: Form }));
+    vi.doMock('@minecraft/server-ui', () => fakeForms(answers, []));
     const script = path.resolve(import.meta.dirname, '../pictures-pack/behavior/scripts/main.js');
-    vi.doMock(path.join(path.dirname(script), 'pictures.js'), () => ({ pictures: [{ id: 7, name: 'Cat', width: 200, height: 100, icon: 'x' }] }));
+    vi.doMock(path.join(path.dirname(script), 'pictures.js'), () => ({ pack: 'x', pictures: [{ id: 7, name: 'Cat', width: 200, height: 100, icon: 'x' }] }));
     await import(pathToFileURL(script).href);
     handlers.startup!({ itemComponentRegistry: { registerCustomComponent: (_: string, c: { onUseOn: typeof use }) => (use = c.onUseOn) } });
 
@@ -257,7 +254,9 @@ describe('the script of the picture frames', () => {
     expect(spawned).toHaveLength(0);
 
     // A picture twice as wide as high, 4 blocks long, on the east side of a block.
-    answers.push({ selection: 0 }, { formValues: [4] });
+    answers.push((form) => form.press('Cat'), (form) => {
+      for (const size of [9, 2, 4]) form.set('Longer side, in blocks', size);
+    });
     use({ source: player, block, blockFace: 'East' });
     await settle();
     const [picture] = spawned;
@@ -266,12 +265,19 @@ describe('the script of the picture frames', () => {
     expect(picture!.location).toEqual({ x: 11 + 1 / 32, y: 64.6, z: -4 });
 
     // Back to 1 block: it is where it was hung.
-    answers.push({ selection: 1 }, { formValues: [1] });
+    answers.push((form) => form.set('Longer side, in blocks', 1));
     handlers.interact!({ player, target: picture });
     await settle();
     expect(picture!.props['bsm_pictures:height']).toBe(0.5);
     expect(picture!.location.y).toBeCloseTo(64.1);
     expect(picture!.location.z).toBe(-4.5);
+
+    // Closing the list of pictures changes nothing.
+    answers.push((form) => form.press('Change the picture'), () => undefined);
+    handlers.interact!({ player, target: picture });
+    await settle();
+    expect(answers).toEqual([]);
+    expect(picture!.props['bsm_pictures:picture']).toBe(7);
 
     player.mode = 'Adventure';
     handlers.hit!({ damagingEntity: player, hitEntity: picture });

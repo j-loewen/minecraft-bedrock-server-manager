@@ -1,0 +1,29 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "animation.bsm_plans.turn": {
+      "loop": true,
+      "bones": {
+        "root": {
+          "rotation": [
+            0,
+            "q.property('bsm_plans:yaw') - q.body_y_rotation",
+            0
+          ]
+        }
+      }
+    },
+    "animation.bsm_plans.mark": {
+      "loop": true,
+      "bones": {
+        "root": {
+          "rotation": [
+            0,
+            "-q.body_y_rotation",
+            0
+          ]
+        }
+      }
+    }
+  }
+}

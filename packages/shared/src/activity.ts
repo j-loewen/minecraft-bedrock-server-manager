@@ -11,6 +11,7 @@ export const ACTIVITY_ACTIONS = [
   'backup_made', 'backup_failed', 'backup_restored', 'backup_deleted', 'backup_downloaded', 'backup_settings',
   'addon_installed', 'addon_deleted', 'addon_link', 'addons_changed', 'scripts_changed',
   'pictures_on', 'pictures_off', 'picture_added', 'picture_renamed', 'picture_deleted',
+  'plans_on', 'plans_off', 'plan_added', 'plan_renamed', 'plan_deleted',
   'update_installed', 'update_failed', 'update_settings',
   'user_registered', 'user_created', 'user_changed', 'user_password', 'user_deleted', 'registration_opened', 'registration_closed',
 ] as const;

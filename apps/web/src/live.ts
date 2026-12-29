@@ -9,7 +9,7 @@ export type LiveStatus = 'connecting' | 'live' | 'offline';
 
 /** After connecting again: events were missed, and the app may have been restarted. */
 function refreshAll(qc: QueryClient) {
-  for (const key of [meKey, keys.server, keys.connection, keys.log, keys.users, keys.settings, keys.players, keys.worlds, keys.worldOptions, keys.pictures, keys.addons, keys.updates, keys.activity, keys.schedule]) void qc.invalidateQueries({ queryKey: key });
+  for (const key of [meKey, keys.server, keys.connection, keys.log, keys.users, keys.settings, keys.players, keys.worlds, keys.worldOptions, keys.pictures, keys.plans, keys.addons, keys.updates, keys.activity, keys.schedule]) void qc.invalidateQueries({ queryKey: key });
 }
 
 function handle(qc: QueryClient, event: LiveEvent) {
@@ -33,6 +33,7 @@ function handle(qc: QueryClient, event: LiveEvent) {
       if (event.area === 'worlds') {
         void qc.invalidateQueries({ queryKey: keys.worldOptions });
         void qc.invalidateQueries({ queryKey: keys.pictures });
+        void qc.invalidateQueries({ queryKey: keys.plans });
       }
       break;
     case 'me':

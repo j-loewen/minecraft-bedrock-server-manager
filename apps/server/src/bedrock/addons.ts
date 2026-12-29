@@ -14,6 +14,7 @@ import { getSetting, setSetting } from '../services/settings';
 import { experimentOn, readLevel } from './level-dat';
 import { installedVersion, shippedPacks } from './installer';
 import { picturePacks, PICTURES_PACK } from './pictures';
+import { planPacks, PLANS_PACK } from './plans';
 import type { BedrockService } from './service';
 import { PACK_FOLDER, readEntries, samePack, writeEntries, type PackEntry } from './world-packs';
 import type { WorldService } from './worlds';
@@ -125,8 +126,11 @@ export class AddonService {
   /** Installed packs without Mojang's. */
   private installed = () => this.packsIn(this.config.serverDir, new Set(shippedPacks(this.config.serverDir)));
 
-  /** Packs that are part of a world, without those the app makes for its pictures. */
-  private ownPacks = (world: string) => this.packsIn(this.worlds.dirOf(world), new Set(PACK_TYPES.map((type) => `${PACK_FOLDER[type]}/${PICTURES_PACK}`)));
+  /** Ids of the packs that the app makes for a world. */
+  private generated = (world: string) => [picturePacks, planPacks].flatMap((ids) => ids(this.worlds.dirOf(world)));
+
+  /** Packs that are part of a world, without those the app makes for its features. */
+  private ownPacks = (world: string) => this.packsIn(this.worlds.dirOf(world), new Set(PACK_TYPES.flatMap((type) => [PICTURES_PACK, PLANS_PACK].map((pack) => `${PACK_FOLDER[type]}/${pack}`))));
 
   private find(id: string): Pack {
     const pack = this.installed().find((p) => samePack(p.id, id));
@@ -148,7 +152,7 @@ export class AddonService {
     });
     const names = this.worlds.names();
     const ids = (world: string, type: PackType) => {
-      const hidden = picturePacks(this.worlds.dirOf(world));
+      const hidden = this.generated(world);
       return readEntries(this.worlds.dirOf(world), type).map((e) => e.pack_id.toLowerCase()).filter((id) => !hidden.includes(id));
     };
     const packs = [
@@ -201,8 +205,8 @@ export class AddonService {
     this.worlds.exclusive(async () => {
       this.assertWorld(world);
       const own = [...this.ownPacks(world), ...this.installed()];
-      // The page does not know about the packs for pictures.
-      const hidden = picturePacks(this.worlds.dirOf(world));
+      // The page does not know about the packs for features.
+      const hidden = this.generated(world);
       const next = PACK_TYPES.map((type): PackEntry[] => {
         const old = readEntries(this.worlds.dirOf(world), type);
         const kept = old.filter((e) => hidden.includes(e.pack_id.toLowerCase()));

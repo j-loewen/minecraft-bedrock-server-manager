@@ -9,6 +9,7 @@ import { APP_ID } from '@bedrock/shared';
 import { purgeExpiredSessions } from './auth/sessions';
 import { AddonService } from './bedrock/addons';
 import { PictureService } from './bedrock/pictures';
+import { PlanService } from './bedrock/plans';
 import { BedrockService } from './bedrock/service';
 import { UpdateService } from './bedrock/updates';
 import { WorldService } from './bedrock/worlds';
@@ -25,6 +26,7 @@ import { authRoutes } from './routes/auth';
 import { liveRoutes } from './routes/live';
 import { meRoutes } from './routes/me';
 import { pictureRoutes } from './routes/pictures';
+import { planRoutes } from './routes/plans';
 import { playerRoutes } from './routes/players';
 import { serverRoutes } from './routes/server';
 import { settingsRoutes } from './routes/settings';
@@ -97,6 +99,7 @@ export async function buildApp(config: AppConfig, db: Db) {
   const worlds = new WorldService(config, db, live, bedrock, app.log, activity);
   app.decorate('worlds', worlds);
   const pictures = new PictureService(config, bedrock, worlds);
+  const plans = new PlanService(config, bedrock, worlds);
   const updates = new UpdateService(config, db, live, bedrock, worlds, app.log, activity);
   app.decorate('updates', updates);
   const schedule = new RestartScheduler(db, live, bedrock, activity, app.log);
@@ -130,6 +133,7 @@ export async function buildApp(config: AppConfig, db: Db) {
   await app.register(updateRoutes, { updates });
   await app.register(worldRoutes, { config, worlds });
   await app.register(pictureRoutes, { pictures });
+  await app.register(planRoutes, { plans });
   await app.register(liveRoutes, { db, config });
 
   const webDist = config.webDist;

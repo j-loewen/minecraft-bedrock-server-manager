@@ -23,7 +23,8 @@ export const ERROR_CODES = [
   'world_name_format', 'world_exists', 'world_not_found', 'world_active', 'world_invalid', 'world_java', 'world_start_failed',
   'world_busy', 'backup_not_found', 'backup_failed', 'disk_full',
   // Add-ons and updates
-  'addon_invalid', 'addon_unsupported', 'link_format', 'pack_not_found', 'pack_start_failed', 'variables_format', 'picture_invalid', 'picture_not_found', 'pictures_full', 'version_format', 'update_start_failed',
+  'addon_invalid', 'addon_unsupported', 'link_format', 'pack_not_found', 'pack_start_failed', 'variables_format', 'picture_invalid', 'picture_not_found', 'pictures_full',
+  'plan_invalid', 'plan_empty', 'plan_too_large', 'plan_not_found', 'plans_full', 'textures_failed', 'version_format', 'update_start_failed',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
