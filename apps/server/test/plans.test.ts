@@ -7,6 +7,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { FastifyInstance } from 'fastify';
 import type { AddonsDto, PlanContentsDto, PlansDto } from '@bedrock/shared';
 import { fromJava, legacyBlocks, shapeOf } from '../src/bedrock/plans/blocks';
+import { anchorModels, buildModel } from '../src/bedrock/plans/model';
 import { readStructure, type Structure } from '../src/bedrock/plans/structure';
 import type { AppConfig } from '../src/config';
 import { decodePng, decodeTga, encodePng } from '../src/lib/pixels';
@@ -252,9 +253,30 @@ describe('building plans', () => {
     expect(inGame[0]!.sections[1]!.sides).toBe(26);
     // In the first part, one stone is under the log: its upper side only shows while the log is hidden.
     expect(models[0]!.bones.map((b) => b.name)).toEqual(expect.arrayContaining(['l0', 't0', 'l1', 'l2']));
+    // The entity of a part stands where there is no block, or nobody could place that one. The game knows how large it is.
+    const cubes = (models[1]!.bones as { cubes?: { origin: number[] }[] }[]).flatMap((b) => b.cubes ?? []);
+    const second = (inGame[0]!.sections as unknown as { at: number[] }[])[1]!;
+    expect(second.at).toEqual([8, 8, 8]);
+    expect(Math.min(...cubes.map((c) => c.origin[0]!))).toBeCloseTo(-8.5 * 16, 0);
+    expect(Math.min(...cubes.map((c) => c.origin[1]!))).toBeCloseTo(-8.5 * 16, 0);
+    expect(Math.max(...cubes.map((c) => c.origin[2]!))).toBeLessThan(8.5 * 16);
+    const none = json('resource_packs/bsm_plans/models/entity/none.geo.json')['minecraft:geometry'][0].description;
+    expect(client.geometry.default).toBe('geometry.bsm_plans.none');
+    expect(none.visible_bounds_width).toBeGreaterThanOrEqual(24);
+    expect(none.visible_bounds_height).toBeGreaterThanOrEqual(17);
     // The game shows transparency only if it is in the texture.
     const texture = decodePng(fs.readFileSync(file('resource_packs/bsm_plans/textures/bsm_plans/1.png')));
     expect(Math.max(...texture.rgba.filter((_, i) => i % 4 === 3))).toBe(179);
+  });
+
+  it('have no entity in a place for a block, also when they are solid', async () => {
+    const structure = readStructure(mcstructure([16, 40, 16], [['stone', {}], ['air', {}]], (x, y, z) => (y < 20 || (y < 32 && x + z > 0) ? 0 : 1)));
+    const { geometries, sections } = (await buildModel(1, structure, [{ up: '', down: '', north: '', south: '', east: '', west: '' }], new Map(), 1e6))!;
+    const { anchors, bounds } = anchorModels(sections, geometries as never);
+    // Straight above the first; the only free column of the second; the third is not solid.
+    expect(anchors[0]).toEqual([8, 32, 8]);
+    expect(anchors[1]).toEqual([0, 8, 0]);
+    expect(bounds.visible_bounds_height).toBe(66);
   });
 
   it('keep their packs until something changes, and never use an id again', async () => {
@@ -424,7 +446,7 @@ describe('the script of the building plans', () => {
     const plan = {
       id: 3, name: 'Step', size: [2, 2, 1], blocks: 2, texture: 1,
       palette: [{ name: 'stone', states: {} }, { name: 'oak_stairs', states: { weirdo_direction: 0, upside_down_bit: false } }],
-      sections: [{ x: 0, y: 0, z: 0, model: 1, sides: 12, data: `2,3,0*${(254).toString(36)},1*2,0*${(4096 - 258).toString(36)}` }],
+      sections: [{ x: 0, y: 0, z: 0, at: [0, 1, 0], model: 1, sides: 12, data: `2,3,0*${(254).toString(36)},1*2,0*${(4096 - 258).toString(36)}` }],
     };
     vi.doMock('@minecraft/server', () => ({
       BlockPermutation: { resolve: (id: string) => ({ getItemStack: () => ({ typeId: id }) }) },
@@ -442,7 +464,7 @@ describe('the script of the building plans', () => {
         runJob: (job: Iterator<unknown>) => jobs.push(job),
       },
       world: {
-        afterEvents: { playerPlaceBlock: on('place'), playerSwingStart: on('swing'), entityHitBlock: on('hitBlock'), playerLeave: on('leave'), worldLoad: on('load') },
+        afterEvents: { playerPlaceBlock: on('place'), playerBreakBlock: on('broken'), playerSwingStart: on('swing'), entityHitBlock: on('hitBlock'), playerLeave: on('leave'), worldLoad: on('load') },
         beforeEvents: { playerBreakBlock: on('break'), entityHurt: on('hurt') },
         getAllPlayers: () => players,
         getDimension: () => dimension,
@@ -507,7 +529,7 @@ describe('the script of the building plans', () => {
     await run();
     expect(sections()).toHaveLength(1);
     const [ghost] = sections();
-    expect(ghost).toMatchObject({ location: { x: 18, y: 64, z: 18 }, props: { model: 1, texture: 1, yaw: 0, from: 0, to: 16 } });
+    expect(ghost).toMatchObject({ location: { x: 10.5, y: 65.5, z: 10.5 }, props: { model: 1, texture: 1, yaw: 0, from: 0, to: 16 } });
     expect(ghost!.props.shown).toBeUndefined();
     expect(alice.sees.has(ghost!)).toBe(true);
     expect(bob.sees.size).toBe(0);
@@ -521,7 +543,7 @@ describe('the script of the building plans', () => {
       expect(previews()[0]).toMatchObject({ x, y, z });
     }
     expect(sections()).toEqual([ghost]);
-    expect(ghost!.location).toEqual({ x: 18, y: 64, z: 18 });
+    expect(ghost!.location).toEqual({ x: 10.5, y: 65.5, z: 10.5 });
     // Held: not more often than every six ticks. While it moves, the item is left alone.
     const writes = alice.writes;
     tick += 20;
@@ -599,6 +621,9 @@ describe('the script of the building plans', () => {
     handlers.place!({ player: alice, block: blockAt({ x: 11, y: 64, z: 10 }) });
     expect(marks()).toMatchObject([{ props: { kind: 0 } }]);
     expect(bars.at(-1)).toContain('Oak stairs');
+    // Broken: the mark is gone at once, or nothing could be placed there.
+    handlers.broken!({ player: alice, block: blockAt({ x: 11, y: 64, z: 10 }) });
+    expect(marks()).toEqual([]);
     put(11, 64, 10, 'oak_stairs', { weirdo_direction: 0, upside_down_bit: false });
     put(10, 65, 10, 'dirt');
     await run();

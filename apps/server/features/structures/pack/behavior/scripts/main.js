@@ -4,7 +4,7 @@
 // The names "bsm_plans:…" are stored in worlds: never change one.
 import { BlockPermutation, EntityComponentTypes, EntityDamageCause, EntitySwingSource, Player, system, world } from '@minecraft/server';
 import { CustomForm, ObservableBoolean, ObservableNumber, ObservableString } from '@minecraft/server-ui';
-// Made by the app: [{ id, name, size, blocks, texture, palette, sections: [{ x, y, z, model, sides, data }] }]
+// Made by the app: [{ id, name, size, blocks, texture, palette, sections: [{ x, y, z, at, model, sides, data }] }]
 import { plans } from './plans.js';
 
 const SECTION = 'bsm_plans:section';
@@ -220,11 +220,14 @@ function setLayers(preview, section, entity) {
   entity.setProperty('bsm_plans:to', mode === LAYERS.all ? SIDE : clamp(layer));
 }
 
-/** The middle of a section in the world, at its lower end. */
-function middleOf(preview, section) {
-  const [x, z] = turn(section.x + (SIDE - 1) / 2, section.z + (SIDE - 1) / 2, preview.yaw);
-  return { x: preview.x + 0.5 + x, y: preview.y + section.y, z: preview.z + 0.5 + z };
+/** The middle of a place in a section, in the world. */
+function spot(preview, section, [ax, ay, az]) {
+  const { x, y, z } = inWorld(preview, section.x + ax, section.y + ay, section.z + az);
+  return { x: x + 0.5, y: y + 0.5, z: z + 0.5 };
 }
+const MIDDLE = [(SIDE - 1) / 2, (SIDE - 1) / 2, (SIDE - 1) / 2];
+/** Where its entity stands. The plan has no block there: nobody could place it. */
+const standOf = (preview, section) => spot(preview, section, section.at);
 
 /** Shows the sections near players, and takes away the others. */
 function update() {
@@ -236,9 +239,9 @@ function update() {
     for (const section of planOf(preview).sections) {
       if (!section.model) continue;
       if (preview.mode === LAYERS.one && (section.y > preview.layer || section.y + SIDE <= preview.layer)) continue;
-      const at = middleOf(preview, section);
-      const distance = Math.min(...viewers.map(({ location: p }) => Math.hypot(p.x - at.x, p.y - at.y - SIDE / 2, p.z - at.z)));
-      if (distance <= RANGE) wanted.push({ preview, section, at, distance });
+      const at = spot(preview, section, MIDDLE);
+      const distance = Math.min(...viewers.map(({ location: p }) => Math.hypot(p.x - at.x, p.y - at.y, p.z - at.z)));
+      if (distance <= RANGE) wanted.push({ preview, section, distance });
     }
   }
   wanted.sort((a, b) => a.distance - b.distance);
@@ -258,12 +261,12 @@ function update() {
       shownOf(preview).sections.delete(section);
     }
   }
-  for (const { preview, section, at } of keep) {
+  for (const { preview, section } of keep) {
     const { sections } = shownOf(preview);
     let entity = sections.get(section);
     if (!entity) {
       try {
-        entity = world.getDimension(preview.dim).spawnEntity(SECTION, at);
+        entity = world.getDimension(preview.dim).spawnEntity(SECTION, standOf(preview, section));
       } catch {
         // That part of the world is not loaded yet.
         continue;
@@ -284,7 +287,7 @@ function follow(preview) {
   for (const [section, entity] of sections) {
     try {
       entity.setProperty('bsm_plans:yaw', preview.yaw);
-      entity.teleport(middleOf(preview, section));
+      entity.teleport(standOf(preview, section));
     } catch {
       // Not loaded.
       remove(entity);
@@ -395,6 +398,11 @@ world.afterEvents.playerPlaceBlock.subscribe(({ player, block }) => {
     if (verdict === 'wrong') player.onScreenDisplay.setActionBar(`§cWrong block. Here goes: ${pretty(plan.palette[cell - FIRST].name)}`);
     if (verdict === 'turned') player.onScreenDisplay.setActionBar('§6Right block, but the wrong way round');
   }
+});
+
+// Nothing can be placed where a mark is, so it must not wait for the next check.
+world.afterEvents.playerBreakBlock.subscribe(({ block }) => {
+  for (const preview of previews) if (preview.dim === block.dimension.id && shown.has(preview.n)) mark(preview, block, undefined);
 });
 
 // ---- Progress and materials

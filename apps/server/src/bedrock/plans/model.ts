@@ -68,6 +68,67 @@ function encode(cells: Uint16Array): string {
   return runs.join();
 }
 
+function decode(data: string): Uint16Array {
+  const cells = new Uint16Array(SECTION ** 3);
+  let at = 0;
+  for (const run of data.split(',')) {
+    const [value = '', times] = run.split('*');
+    const end = at + (times ? parseInt(times, 36) : 1);
+    cells.fill(parseInt(value, 36), at, end);
+    at = end;
+  }
+  return cells;
+}
+
+interface StoredGeometry {
+  description: { identifier: string };
+  bones: { cubes?: { origin: number[] }[] }[];
+}
+/**
+ * Minecraft lets nobody place a block where an entity is, no matter how small it is. So the entity of a section stands
+ * where the plan has no block: near the middle, or else above it. Moves the models accordingly.
+ * Returns that place for each section, counted from its corner, and the size the game needs to know when they are in view.
+ */
+export function anchorModels(sections: Section[], geometries: StoredGeometry[]) {
+  const corners = new Map(sections.map((s) => [`${s.x},${s.y},${s.z}`, s]));
+  const middle = SECTION / 2;
+  const bounds = { width: 0, height: 0 };
+  const anchors = sections.map((section): [number, number, number] => {
+    if (section.model < 0) return [middle, middle, middle];
+    let best: [number, number, number] | undefined;
+    let nearest = Infinity;
+    decode(section.data).forEach((cell, i) => {
+      if (cell >= FIRST) return;
+      const [x, y, z] = [i % SECTION, Math.floor(i / SECTION ** 2), Math.floor(i / SECTION) % SECTION];
+      const distance = (x - middle) ** 2 + (y - middle) ** 2 + (z - middle) ** 2;
+      if (distance < nearest) [nearest, best] = [distance, [x, y, z]];
+    });
+    for (let up = SECTION; !best; up += SECTION) {
+      const above = corners.get(`${section.x},${section.y + up},${section.z}`);
+      const cells = above && decode(above.data);
+      for (let y = 0; y < SECTION && !best; y++) {
+        if (!cells || cells[middle + middle * SECTION + y * SECTION ** 2]! < FIRST) best = [middle, up + y, middle];
+      }
+    }
+    // Models count from the middle of the section, at its lower end. Their z looks the other way.
+    const [dx, dy, dz] = [best[0] + 0.5 - middle, best[1] + 0.5, best[2] + 0.5 - middle];
+    for (const { cubes } of geometries[section.model]!.bones) {
+      for (const { origin } of cubes ?? []) {
+        origin[0] = round(origin[0]! - dx * 16);
+        origin[1] = round(origin[1]! - dy * 16);
+        origin[2] = round(origin[2]! + dz * 16);
+      }
+    }
+    // It turns around the entity: enough for each direction.
+    bounds.width = Math.max(bounds.width, Math.ceil(2 * Math.hypot(Math.abs(dx) + middle, Math.abs(dz) + middle)));
+    bounds.height = Math.max(bounds.height, 2 * Math.ceil(Math.max(dy, SECTION - dy)));
+    return best;
+  });
+  for (const { description } of geometries) Object.assign(description, boundsOf(bounds));
+  return { anchors, bounds: boundsOf(bounds) };
+}
+const boundsOf = ({ width, height }: { width: number; height: number }) => ({ visible_bounds_width: width, visible_bounds_height: height, visible_bounds_offset: [0, 0, 0] });
+
 /** All tiles in one image, see-through. The game ignores any other way to make an entity see-through. */
 function drawTexture(names: string[], tiles: Map<string, Pixels>, solid: Set<string>) {
   let size = 64;
@@ -195,9 +256,6 @@ export async function buildModel(id: number, { size, palette, cells }: Structure
               identifier: `geometry.bsm_plans.p${id}_${geometries.length}`,
               texture_width: texture.size,
               texture_height: texture.size,
-              visible_bounds_width: SECTION * 2 + 2,
-              visible_bounds_height: SECTION * 2 + 2,
-              visible_bounds_offset: [0, SECTION / 2, 0],
             },
             bones: [{ name: 'root', pivot: [0, 0, 0] }, ...[...bones].map(([name, cubes]) => ({ name, parent: 'root', pivot: [0, 0, 0], cubes }))],
           });

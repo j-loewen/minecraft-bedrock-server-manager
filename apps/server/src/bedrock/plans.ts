@@ -9,7 +9,7 @@ import { badRequest, conflict, notFound } from '../lib/errors';
 import { readText, writeFileAtomic } from '../lib/files';
 import { hashFolder, packJson, syncPacks } from './generated-packs';
 import { plansDir, type Block } from './plans/blocks';
-import { buildModel, countBlocks, type Section } from './plans/model';
+import { anchorModels, buildModel, countBlocks, type Section } from './plans/model';
 import { readStructure } from './plans/structure';
 import { BlockTextures } from './plans/textures';
 import type { BedrockService } from './service';
@@ -21,7 +21,7 @@ export const PLANS_DIR = 'plans';
 export const PLANS_PACK = 'bsm_plans';
 const STATE_FILE = `${PLANS_DIR}/plans.json`;
 /** Raise it when `write` makes something else: worlds get new packs at their next start. */
-const GENERATOR = 1;
+const GENERATOR = 2;
 
 const uuid = z.string().regex(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
 const count = z.number().int().min(0);
@@ -241,7 +241,9 @@ export class PlanService {
 
   private write(worldDir: string, { plans }: State, behavior: string, resource: string) {
     // Models are numbered through all plans: the entity picks one by its number. 0 is empty.
-    const geometry: Record<string, string> = { none: 'geometry.bsm_plans.none' };
+    // Without a default that is large enough, the game may only show a model while its entity is in view.
+    const geometry: Record<string, string> = { default: 'geometry.bsm_plans.none', none: 'geometry.bsm_plans.none' };
+    const largest = { visible_bounds_width: 0, visible_bounds_height: 0, visible_bounds_offset: [0, 0, 0] };
     const textures: Record<string, string> = { none: 'textures/bsm_plans/wrong' };
     const models = ['Geometry.none'];
     const pictures = ['Texture.none'];
@@ -255,7 +257,10 @@ export class PlanService {
       if (file === null || model === null) continue;
       const { palette, sections } = JSON.parse(file) as BlocksFile;
       const first = models.length;
-      const geometries = JSON.parse(model) as { description: { identifier: string } }[];
+      const geometries = JSON.parse(model) as Parameters<typeof anchorModels>[1];
+      const { anchors, bounds } = anchorModels(sections, geometries);
+      largest.visible_bounds_width = Math.max(largest.visible_bounds_width, bounds.visible_bounds_width);
+      largest.visible_bounds_height = Math.max(largest.visible_bounds_height, bounds.visible_bounds_height);
       geometries.forEach((one, i) => {
         geometry[`p${id}_${i}`] = one.description.identifier;
         models.push(`Geometry.p${id}_${i}`);
@@ -266,7 +271,7 @@ export class PlanService {
       }
       fs.copyFileSync(path.join(folder, TEXTURE), path.join(resource, 'textures/bsm_plans', `${id}.png`));
       textures[`p${id}`] = `textures/bsm_plans/${id}`;
-      const forScript = { id, name, size, blocks, texture: pictures.push(`Texture.p${id}`) - 1, palette, sections: sections.map((s) => ({ ...s, model: s.model < 0 ? 0 : first + s.model })) };
+      const forScript = { id, name, size, blocks, texture: pictures.push(`Texture.p${id}`) - 1, palette, sections: sections.map((s, i) => ({ ...s, at: anchors[i], model: s.model < 0 ? 0 : first + s.model })) };
       fs.writeFileSync(path.join(behavior, 'scripts/plans', `${id}.js`), `export default ${JSON.stringify(forScript)};\n`);
       lines.push(`import p${id} from './plans/${id}.js';`);
     }
@@ -280,6 +285,10 @@ export class PlanService {
       { [`t${n}`]: `${property('to')} == ${n}` },
     ]).flat();
     const put = (file: string, content: unknown) => writeFileAtomic(path.join(resource, file), JSON.stringify(content));
+    put('models/entity/none.geo.json', {
+      format_version: '1.12.0',
+      'minecraft:geometry': [{ description: { identifier: 'geometry.bsm_plans.none', texture_width: 16, texture_height: 16, ...largest }, bones: [{ name: 'root', pivot: [0, 0, 0] }] }],
+    });
     put('entity/section.entity.json', {
       format_version: '1.10.0',
       'minecraft:client_entity': {
