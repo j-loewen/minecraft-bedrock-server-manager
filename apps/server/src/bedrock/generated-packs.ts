@@ -42,6 +42,8 @@ export interface PackSource {
   folder: string;
   /** The packs' name in the game. */
   name: string;
+  /** Version of @minecraft/server that the script uses. */
+  scriptApi: string;
   on: boolean;
   ids: Record<PackType, string>;
   /** The fixed parts: a folder with "behavior" and "resource". */
@@ -81,7 +83,7 @@ export function syncPacks(worldDir: string, dataDir: string, source: PackSource)
 }
 
 // The version of server-ui decides which servers can run the scripts: 2.4.0 needs Minecraft 1.26.70.
-function build(dirOf: (type: PackType) => string, dataDir: string, { name, ids, template, wanted, write }: PackSource, version: number[]) {
+function build(dirOf: (type: PackType) => string, dataDir: string, { name, scriptApi, ids, template, wanted, write }: PackSource, version: number[]) {
   const work = path.join(dataDir, '.work', randomUUID());
   const manifest = (id: string, modules: Record<string, unknown>[], dependencies: Record<string, unknown>[]) =>
     packJson({
@@ -98,7 +100,7 @@ function build(dirOf: (type: PackType) => string, dataDir: string, { name, ids, 
       manifest(
         ids.behavior,
         [{ type: 'data' }, { type: 'script', language: 'javascript', entry: 'scripts/main.js' }],
-        [{ uuid: ids.resource, version }, { module_name: '@minecraft/server', version: '2.0.0' }, { module_name: '@minecraft/server-ui', version: '2.4.0' }],
+        [{ uuid: ids.resource, version }, { module_name: '@minecraft/server', version: scriptApi }, { module_name: '@minecraft/server-ui', version: '2.4.0' }],
       ),
     );
     fs.writeFileSync(path.join(resource, 'manifest.json'), manifest(ids.resource, [{ type: 'resources' }], []));

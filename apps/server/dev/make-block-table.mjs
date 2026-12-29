@@ -1,4 +1,4 @@
-// Makes plans/blocks.json.gz: what Java's blocks are called in Bedrock, and the shape of each block.
+// Makes features/structures/blocks.json.gz: what Java's blocks are called in Bedrock, and the shape of each block.
 // Run it for a new Minecraft version, with
 //   1. the report of the Java server of the version named in the README of GeyserMC/mappings:
 //      java -DbundlerMainClass=net.minecraft.data.Main -jar server.jar --reports  (generated/reports/blocks.json)
@@ -86,6 +86,6 @@ const table = {
   /** Boxes as [x, y, z, x, y, z], the lowest and the highest corner. */
   shapes: shapes.map((boxes) => boxes.map(([x, y, z, w, h, d]) => [x - w / 2, y - h / 2, z - d / 2, x + w / 2, y + h / 2, z + d / 2].map(round))),
 };
-const file = path.join(import.meta.dirname, '../plans/blocks.json.gz');
+const file = path.join(import.meta.dirname, '../features/structures/blocks.json.gz');
 fs.writeFileSync(file, zlib.gzipSync(JSON.stringify(table), { level: 9 }));
 console.log(`${map.length} Java states, ${bedrock.length} Bedrock states, ${table.shapes.length} shapes, ${fs.statSync(file).size} bytes`);

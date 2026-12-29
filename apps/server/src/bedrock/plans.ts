@@ -229,6 +229,8 @@ export class PlanService {
     syncPacks(dir, this.config.dataDir, {
       folder: PLANS_PACK,
       name: 'Building plans',
+      // With the event for the attack key (2.5.0) and for damage.
+      scriptApi: '2.9.0',
       on: state.on,
       ids: state.packs,
       template: this.template,
@@ -240,7 +242,7 @@ export class PlanService {
   private write(worldDir: string, { plans }: State, behavior: string, resource: string) {
     // Models are numbered through all plans: the entity picks one by its number. 0 is empty.
     const geometry: Record<string, string> = { none: 'geometry.bsm_plans.none' };
-    const textures: Record<string, string> = { none: 'textures/bsm_plans/extra' };
+    const textures: Record<string, string> = { none: 'textures/bsm_plans/wrong' };
     const models = ['Geometry.none'];
     const pictures = ['Texture.none'];
     fs.mkdirSync(path.join(resource, 'models/entity'), { recursive: true });

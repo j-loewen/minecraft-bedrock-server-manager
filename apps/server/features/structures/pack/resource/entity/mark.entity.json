@@ -8,8 +8,7 @@
       },
       "textures": {
         "wrong": "textures/bsm_plans/wrong",
-        "turned": "textures/bsm_plans/turned",
-        "extra": "textures/bsm_plans/extra"
+        "turned": "textures/bsm_plans/turned"
       },
       "geometry": {
         "default": "geometry.bsm_plans.mark"

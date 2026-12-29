@@ -50,7 +50,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 /** The parts of the packs that are always the same: next to the bundle, or at the package root in dev. */
 function templateDir(): string {
-  const candidates = [path.join(here, 'pictures-pack'), path.resolve(here, '../../pictures-pack')];
+  const candidates = [path.join(here, 'features/pictures/pack'), path.resolve(here, '../../features/pictures/pack')];
   const found = candidates.find((dir) => fs.existsSync(path.join(dir, 'behavior')));
   if (!found) throw new Error(`Template of the picture packs not found (looked in ${candidates.join(', ')})`);
   return found;
@@ -185,6 +185,7 @@ export class PictureService {
     syncPacks(dir, this.config.dataDir, {
       folder: PICTURES_PACK,
       name: 'Picture frames',
+      scriptApi: '2.0.0',
       on: state.on,
       ids: state.packs,
       template: this.template,

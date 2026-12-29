@@ -13,6 +13,7 @@
         "value": "item.bsm_plans:plan"
       },
       "minecraft:max_stack_size": 1,
+      "minecraft:can_destroy_in_creative": false,
       "bsm_plans:open": {}
     }
   }

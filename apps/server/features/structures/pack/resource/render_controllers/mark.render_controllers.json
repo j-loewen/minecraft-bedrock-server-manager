@@ -6,8 +6,7 @@
         "textures": {
           "Array.kinds": [
             "Texture.wrong",
-            "Texture.turned",
-            "Texture.extra"
+            "Texture.turned"
           ]
         }
       },

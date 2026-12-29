@@ -1,17 +1,20 @@
-// Previews of building plans. In stages: choose a plan, find its place, and build it with the help of the sign in front.
+// Previews of building plans. Each plan item is for one structure, and is its only control: "use" and "attack" do what fits the stage.
+// Stages: new plan, not placed, placed, locked.
 // Runs inside Minecraft.
 // The names "bsm_plans:…" are stored in worlds: never change one.
-import { BlockPermutation, EntityComponentTypes, Player, system, world } from '@minecraft/server';
+import { BlockPermutation, EntityComponentTypes, EntityDamageCause, EntitySwingSource, Player, system, world } from '@minecraft/server';
 import { CustomForm, ObservableBoolean, ObservableNumber, ObservableString } from '@minecraft/server-ui';
 // Made by the app: [{ id, name, size, blocks, texture, palette, sections: [{ x, y, z, model, sides, data }] }]
 import { plans } from './plans.js';
 
 const SECTION = 'bsm_plans:section';
 const MARK = 'bsm_plans:mark';
-/** Stands in front of a placed preview: opens its menu and shows the progress. */
-const SIGN = 'bsm_plans:sign';
 const ITEM = 'bsm_plans:plan';
+/** Saved in items: id of the plan, number of the preview. */
+const ITEM_PLAN = 'bsm_plans:plan';
+const ITEM_PREVIEW = 'bsm_plans:preview';
 const SAVED = 'bsm_plans:previews';
+const NEXT = 'bsm_plans:next';
 /** Blocks per side of a section. */
 const SIDE = 16;
 /** Numbers in the data of a section; others count from FIRST into the palette. */
@@ -24,16 +27,19 @@ const RANGE = 72;
 const MAX_SIDES = 60_000;
 const MAX_PREVIEWS = 30;
 const MAX_MARKS = 100;
-/** How far away a place can be chosen by looking at it. */
-const LOOK = 64;
+/** How far away a place can be chosen by looking at it. Otherwise it is right in front of the player. */
+const REACH = 5;
+/** Ticks between two steps while a key is held. */
+const PAUSE = 6;
+/** Ticks without a step before items are written again. */
+const QUIET = 15;
 /** Blocks are checked this far around players. */
 const CHECK_SIDE = 10;
 const CHECK_HEIGHT = 7;
 
-const LAYERS = { all: 0, one: 1, upTo: 2 };
-const MARKS = ['Nothing', 'Wrong blocks', 'Wrong blocks, and blocks that are too many'];
+const LAYERS = { all: 0, one: 1 };
 /** Values of the property `kind` of a mark. */
-const KIND = { wrong: 0, turned: 1, extra: 2 };
+const KIND = { wrong: 0, turned: 1 };
 
 const planOf = (preview) => plans.find((p) => p.id === preview.plan);
 const pretty = (name) => {
@@ -96,7 +102,7 @@ function cellAt(plan, { x, y, z }) {
 
 /** Whether a layer of the plan is shown now. */
 function layerShown({ mode, layer }, y) {
-  return mode === LAYERS.all || (mode === LAYERS.one ? y === layer : y <= layer);
+  return mode === LAYERS.all || y === layer;
 }
 
 // ---- Comparing blocks
@@ -137,11 +143,10 @@ const DOUBLE_SLAB = /double_(?=.*slab$)/;
 /** Players build over these without breaking them first. */
 const REPLACEABLE = /^(air|water|lava|short_grass|tall_grass|fern|large_fern|dead_?bush|deadbush|seagrass|snow_layer|fire|vine|leaf_litter|.*_dry_grass)$/;
 
-/** 'ok', 'missing', 'wrong', 'turned', 'extra'; undefined: the plan says nothing about it. */
+/** 'ok', 'missing', 'wrong', 'turned'; undefined: the plan says nothing about it. */
 function judge(plan, cell, yaw, block) {
-  if (cell === VOID) return undefined;
+  if (cell === VOID || cell === AIR) return undefined;
   const have = plainName(block.typeId);
-  if (cell === AIR) return REPLACEABLE.test(have) ? 'ok' : 'extra';
   const { name, states } = plan.palette[cell - FIRST];
   if (name.startsWith('java:')) return undefined;
   const want = plainName(name);
@@ -162,31 +167,31 @@ function judge(plan, cell, yaw, block) {
 
 // ---- Previews: saved in the world. What is shown of them is only there while players are near.
 
-/** [{ n, plan, dim, x, y, z, yaw, mode, layer, by, name, shared, marks, hidden, sign: { x, y, z, yaw } }] */
+/** [{ n, plan, dim, x, y, z, yaw, mode, layer, by, name, shared, hidden, locked }] */
 let previews = [];
-/** Previews that a player is finding a place for: player id → { preview, before, sneaking }. `before`: where it was, if it had a place. */
-const drafts = new Map();
-const draftOf = (preview) => [...drafts.values()].find((d) => d.preview === preview);
-/** n → { sections: Map(section → entity), marks: Map(position → { entity, kind }), sign: entity } */
+/** Numbers are never used again: an old item would be for someone else's structure. */
+let nextNumber = 1;
+/** n → { sections: Map(section → entity), marks: Map(position → { entity, kind }) } */
 const shown = new Map();
 const shownOf = (preview) => {
   if (!shown.has(preview.n)) shown.set(preview.n, { sections: new Map(), marks: new Map() });
   return shown.get(preview.n);
 };
 
-/** What has no place yet is not saved. */
-const save = () =>
-  world.setDynamicProperty(SAVED, JSON.stringify(previews.flatMap((preview) => {
-    const draft = draftOf(preview);
-    if (!draft) return [preview];
-    return draft.before ? [{ ...preview, ...draft.before }] : [];
-  })));
+function save() {
+  world.setDynamicProperty(SAVED, JSON.stringify(previews));
+  world.setDynamicProperty(NEXT, nextNumber);
+}
 function load() {
+  let all = [];
   try {
-    previews = JSON.parse(world.getDynamicProperty(SAVED) ?? '[]').filter(planOf);
+    all = JSON.parse(world.getDynamicProperty(SAVED) ?? '[]');
   } catch {
-    previews = [];
+    // Damaged: starts again.
   }
+  nextNumber = Math.max(world.getDynamicProperty(NEXT) ?? 1, ...all.map((p) => p.n + 1));
+  // Those from before plans had to be locked have a sign, a choice of marks, and one more way to show layers.
+  previews = all.filter(planOf).map(({ sign, marks, ...preview }) => ({ ...preview, locked: preview.locked ?? true, mode: preview.mode === LAYERS.one ? LAYERS.one : LAYERS.all }));
 }
 
 const remove = (entity) => entity.isValid && entity.remove();
@@ -195,7 +200,6 @@ function hide(preview) {
   if (!own) return;
   for (const entity of own.sections.values()) remove(entity);
   for (const { entity } of own.marks.values()) remove(entity);
-  if (own.sign) remove(own.sign);
   shown.delete(preview.n);
 }
 
@@ -212,7 +216,7 @@ function showTo(preview, entity, players) {
 function setLayers(preview, section, entity) {
   const clamp = (n) => Math.max(-1, Math.min(SIDE, n - section.y));
   const { mode, layer } = preview;
-  entity.setProperty('bsm_plans:from', mode === LAYERS.one ? clamp(layer) : 0);
+  entity.setProperty('bsm_plans:from', mode === LAYERS.all ? 0 : clamp(layer));
   entity.setProperty('bsm_plans:to', mode === LAYERS.all ? SIDE : clamp(layer));
 }
 
@@ -231,8 +235,7 @@ function update() {
     if (!viewers.length || preview.hidden) continue;
     for (const section of planOf(preview).sections) {
       if (!section.model) continue;
-      if (preview.mode !== LAYERS.all && section.y > preview.layer) continue;
-      if (preview.mode === LAYERS.one && section.y + SIDE <= preview.layer) continue;
+      if (preview.mode === LAYERS.one && (section.y > preview.layer || section.y + SIDE <= preview.layer)) continue;
       const at = middleOf(preview, section);
       const distance = Math.min(...viewers.map(({ location: p }) => Math.hypot(p.x - at.x, p.y - at.y - SIDE / 2, p.z - at.z)));
       if (distance <= RANGE) wanted.push({ preview, section, at, distance });
@@ -273,52 +276,6 @@ function update() {
       showTo(preview, entity, players);
     }
   }
-  updateSigns(players);
-}
-
-/** The first place in front of the preview, as seen when it was placed, that is free and has ground below. */
-function findSign(preview, way) {
-  const { minX, maxX, minZ, maxZ } = boxOf(preview);
-  const [dx, dz] = AHEAD[way];
-  const x = dx ? (dx > 0 ? minX - 1 : maxX + 1) : Math.floor((minX + maxX) / 2);
-  const z = dz ? (dz > 0 ? minZ - 1 : maxZ + 1) : Math.floor((minZ + maxZ) / 2);
-  const dimension = world.getDimension(preview.dim);
-  const free = (y) => {
-    const block = blockAt(dimension, { x, y, z });
-    return block && REPLACEABLE.test(plainName(block.typeId));
-  };
-  let { y } = preview;
-  if (!blockAt(dimension, { x, y, z })) return undefined;
-  for (let i = 0; i < 16 && !free(y); i++) y++;
-  for (let i = 0; i < 16 && free(y - 1); i++) y--;
-  return { x, y, z, yaw: way * 90 };
-}
-
-function updateSigns(players) {
-  for (const preview of previews) {
-    const own = shownOf(preview);
-    const viewers = draftOf(preview) ? [] : viewersOf(preview, players);
-    // Previews from before there were signs.
-    if (viewers.length && !preview.sign) {
-      preview.sign = findSign(preview, 0);
-      if (preview.sign) save();
-    }
-    const { sign } = preview;
-    if (!sign || !viewers.some(({ location: p }) => Math.hypot(p.x - sign.x, p.y - sign.y, p.z - sign.z) <= RANGE)) {
-      if (own.sign) remove(own.sign);
-      own.sign = undefined;
-    } else if (!own.sign?.isValid) {
-      try {
-        own.sign = world.getDimension(preview.dim).spawnEntity(SIGN, { x: sign.x + 0.5, y: sign.y, z: sign.z + 0.5 });
-      } catch {
-        // Not loaded.
-        continue;
-      }
-      own.sign.setProperty('bsm_plans:yaw', sign.yaw);
-      own.sign.setProperty('bsm_plans:progress', progress.get(preview.n)?.percent ?? 0);
-      showTo(preview, own.sign, players);
-    }
-  }
 }
 
 /** Moves what is shown to the preview's place. Smoother than making everything new. */
@@ -341,8 +298,8 @@ function remind() {
   const players = world.getAllPlayers();
   for (const preview of previews) {
     if (preview.shared) continue;
-    const { sections, marks, sign } = shownOf(preview);
-    for (const entity of [...sections.values(), ...[...marks.values()].map((m) => m.entity), sign]) if (entity?.isValid) showTo(preview, entity, players);
+    const { sections, marks } = shownOf(preview);
+    for (const entity of [...sections.values(), ...[...marks.values()].map((m) => m.entity)]) if (entity.isValid) showTo(preview, entity, players);
   }
 }
 
@@ -370,9 +327,8 @@ function mark(preview, at, verdict) {
   }
 }
 
-/** What to mark for the preview's setting. */
-const checks = (preview) => preview.marks > 0 && !preview.hidden && !draftOf(preview);
-const marked = (preview, verdict) => (!checks(preview) || (verdict === 'extra' && preview.marks < 2) ? undefined : verdict);
+/** Before it is locked, its place is not final. */
+const checks = (preview) => preview.locked && !preview.hidden;
 const blockAt = (dimension, at) => {
   try {
     return dimension.getBlock(at);
@@ -401,7 +357,7 @@ function* checkAround() {
               seen.add(placeKey(at));
               const block = blockAt(dimension, at);
               // It may have been changed or removed meanwhile.
-              if (block && previews.includes(preview)) mark(preview, at, marked(preview, judge(plan, cell, preview.yaw, block)));
+              if (block && previews.includes(preview)) mark(preview, at, checks(preview) ? judge(plan, cell, preview.yaw, block) : undefined);
             }
             yield;
           }
@@ -435,7 +391,7 @@ world.afterEvents.playerPlaceBlock.subscribe(({ player, block }) => {
     if (!layerShown(preview, at.y)) continue;
     const cell = cellAt(plan, at);
     const verdict = judge(plan, cell, preview.yaw, block);
-    mark(preview, block, marked(preview, verdict));
+    mark(preview, block, verdict);
     if (verdict === 'wrong') player.onScreenDisplay.setActionBar(`§cWrong block. Here goes: ${pretty(plan.palette[cell - FIRST].name)}`);
     if (verdict === 'turned') player.onScreenDisplay.setActionBar('§6Right block, but the wrong way round');
   }
@@ -510,19 +466,17 @@ function recount(preview) {
 function* countForever() {
   try {
     for (const preview of [...previews]) {
-      if (draftOf(preview) || !viewersOf(preview, world.getAllPlayers()).length) continue;
+      if (!preview.locked || !viewersOf(preview, world.getAllPlayers()).length) continue;
       const { x, y, z, yaw, dim } = preview;
       let total;
       yield* count(preview, true, (result) => (total = result.total));
       // Moved or removed meanwhile.
-      if (!previews.includes(preview) || draftOf(preview) || x !== preview.x || y !== preview.y || z !== preview.z || yaw !== preview.yaw || dim !== preview.dim) {
+      if (!previews.includes(preview) || !preview.locked || x !== preview.x || y !== preview.y || z !== preview.z || yaw !== preview.yaw || dim !== preview.dim) {
         counted.delete(preview.n);
         continue;
       }
       const percent = total.blocks ? Math.floor((total.ok / total.blocks) * 100) : 100;
       progress.set(preview.n, { percent, text: `${barOf(percent)} built (${total.ok} of ${total.blocks} blocks)` });
-      const { sign } = shownOf(preview);
-      if (sign?.isValid) sign.setProperty('bsm_plans:progress', percent);
       for (const text of watching.get(preview.n) ?? []) text.setData(progressText(preview));
     }
   } catch (err) {
@@ -532,7 +486,7 @@ function* countForever() {
 }
 
 function inventoryOf(player) {
-  const container = player.getComponent(EntityComponentTypes.Inventory)?.container;
+  const container = inventory(player);
   const has = new Map();
   for (let i = 0; i < (container?.size ?? 0); i++) {
     const item = container.getItem(i);
@@ -566,7 +520,7 @@ async function materialsForm(player, preview) {
     return `${own >= left ? '§a' : '§c'}${pretty(id)}: ${left} of ${needed} to go, you have ${own}§r`;
   });
   const share = total.blocks ? Math.floor((total.ok / total.blocks) * 100) : 100;
-  const head = [`${preview.mode === LAYERS.all ? 'Whole plan' : 'Layers that are shown'}: ${share}% built (${total.ok} of ${total.blocks} blocks)`];
+  const head = [`${preview.mode === LAYERS.all ? 'Whole structure' : layerText(preview)}: ${share}% built (${total.ok} of ${total.blocks} blocks)`];
   if (total.wrong) head.push(`§c${total.wrong} blocks are wrong§r`);
   if (total.unknown) head.push(`§6${total.unknown} blocks are too far away to be checked§r`);
   return ask(player, 'Materials', (form, choose) => {
@@ -577,149 +531,96 @@ async function materialsForm(player, preview) {
   });
 }
 
-// ---- Stage 3: the sign of a placed preview, and its menu
+// ---- The plan in the hand: which structure it is for, and what stands on it
 
-function changed(preview) {
-  // It appears again at once, for the right players.
-  hide(preview);
-  save();
-  update();
+const DIMENSIONS = { 'minecraft:overworld': 'Overworld', 'minecraft:nether': 'Nether', 'minecraft:the_end': 'The End' };
+const COLOURS = { free: '§a', placed: '§6', locked: '§9' };
+/** Where a preview is, for players: its lowest corner. */
+function placeText(preview) {
+  const { minX, minZ } = boxOf(preview);
+  return `${minX}, ${preview.y}, ${minZ}`;
+}
+const layerText = (preview) => (preview.mode === LAYERS.all ? 'Whole structure' : `Layer ${preview.layer + 1} of ${planOf(preview).size[1]}`);
+
+const inventory = (player) => player.getComponent(EntityComponentTypes.Inventory)?.container;
+const isPlan = (item) => item?.typeId === ITEM;
+const heldItem = (player) => inventory(player)?.getItem(player.selectedSlotIndex);
+
+/** What an item is for. No plan: a new one. No preview: not placed, or taken away by someone else. */
+function readItem(player, item) {
+  const plan = plans.find((p) => p.id === item.getDynamicProperty(ITEM_PLAN));
+  const n = item.getDynamicProperty(ITEM_PREVIEW);
+  const preview = plan && previews.find((p) => p.n === n && p.plan === plan.id && maySee(p, player));
+  return { plan, preview };
 }
 
-function takeAway(preview) {
-  hide(preview);
-  recount(preview);
-  for (const [id, draft] of drafts) if (draft.preview === preview) drafts.delete(id);
-  previews = previews.filter((p) => p !== preview);
-  save();
+/** Name and lore of an item. */
+function describe(plan, preview) {
+  if (!plan) return { name: undefined, lore: [] };
+  const name = `§r${COLOURS[!preview ? 'free' : preview.locked ? 'locked' : 'placed']}${plan.name}`;
+  if (!preview) return { name, lore: ['§r§7Not placed'] };
+  const lines = [`Position ${placeText(preview)}`, DIMENSIONS[preview.dim] ?? preview.dim, `Turned ${preview.yaw}°`, preview.locked ? 'Locked' : 'Not locked'];
+  if (preview.locked) {
+    lines.push(layerText(preview));
+    if (preview.hidden) lines.push('Hidden');
+    const known = progress.get(preview.n);
+    lines.push(known ? `${known.percent}% built` : 'Counting blocks…');
+  }
+  return { name, lore: lines.map((line) => `§r§7${line}`) };
 }
 
-/** For building with a placed preview. What the player changes is shown at once. */
-async function previewForm(player, preview) {
-  const plan = planOf(preview);
-  const top = plan.size[1];
-  const writable = { clientWritable: true };
-  // Others can change or remove a shared preview meanwhile.
-  const ifThere = (work) => (value) => {
-    if (previews.includes(preview)) work(value);
-  };
-  for (;;) {
-    const built = new ObservableString(progressText(preview));
-    const visible = new ObservableBoolean(!preview.hidden, writable);
-    const shared = new ObservableBoolean(preview.shared, writable);
-    const mode = new ObservableNumber(preview.mode, writable);
-    const layer = new ObservableNumber(preview.layer + 1, writable);
-    const oneLayer = new ObservableBoolean(preview.mode !== LAYERS.all);
-    const marks = new ObservableNumber(preview.marks, writable);
+/** Writes only what changed: in the hand, each change looks as if the item was taken out again. */
+function writeItem(player, slot, item) {
+  const { plan, preview } = readItem(player, item);
+  const { name, lore } = describe(plan, preview);
+  if (item.nameTag === name && JSON.stringify(item.getLore()) === JSON.stringify(lore)) return;
+  item.nameTag = name;
+  item.setLore(lore);
+  inventory(player).setItem(slot, item);
+}
 
-    const layersChanged = () => {
-      for (const [section, entity] of shownOf(preview).sections) if (entity.isValid) setLayers(preview, section, entity);
-      save();
-      update();
-    };
-    visible.subscribe(ifThere((value) => {
-      preview.hidden = !value;
-      save();
-      update();
-    }));
-    shared.subscribe(ifThere((value) => {
-      preview.shared = value;
-      changed(preview);
-    }));
-    mode.subscribe(ifThere((value) => {
-      preview.mode = value;
-      oneLayer.setData(value !== LAYERS.all);
-      layersChanged();
-    }));
-    layer.subscribe(ifThere((value) => {
-      preview.layer = Math.min(top, Math.max(1, Math.round(value))) - 1;
-      layersChanged();
-    }));
-    marks.subscribe(ifThere((value) => {
-      preview.marks = value;
-      save();
-    }));
-    const oneUp = (by) => () => layer.setData(Math.min(top, Math.max(1, Math.round(layer.getData()) + by)));
+function describeItems(player) {
+  const container = inventory(player);
+  for (let slot = 0; slot < (container?.size ?? 0); slot++) {
+    const item = container.getItem(slot);
+    if (isPlan(item)) writeItem(player, slot, item);
+  }
+}
 
-    if (!watching.has(preview.n)) watching.set(preview.n, new Set());
-    watching.get(preview.n).add(built);
-    let action;
-    try {
-      action = await ask(player, plan.name, (form, choose) => {
-        form.label(built);
-        form.button('Materials', () => choose('materials'));
-        form.divider().toggle('Show the preview', visible);
-        if (preview.by === player.id) form.toggle('Everyone sees it', shared);
-        else form.label(`Shared by ${preview.name}`);
-        if (top > 1) {
-          form.dropdown('Layers', mode, [
-            { label: 'All layers', value: LAYERS.all },
-            { label: 'Only one layer', value: LAYERS.one },
-            { label: 'Everything up to a layer', value: LAYERS.upTo },
-          ]);
-          form.slider('Layer', layer, 1, top, { step: 1, visible: oneLayer });
-          form.multiButtonRow([{ label: 'Layer down', onClick: oneUp(-1) }, { label: 'Layer up', onClick: oneUp(1) }], { visible: oneLayer });
-        }
-        form.dropdown('Mark near me', marks, MARKS.map((label, value) => ({ label, value })));
-        form.divider().button('Find another place', () => choose('move')).button('Remove', () => choose('remove'));
-      });
-    } finally {
-      watching.get(preview.n).delete(built);
+/** Makes the item in a slot the plan for a structure, unless it is another item by now. */
+function assign(player, slot, before, plan, preview) {
+  const item = inventory(player)?.getItem(slot);
+  if (!isPlan(item) || [ITEM_PLAN, ITEM_PREVIEW].some((key) => item.getDynamicProperty(key) !== before.getDynamicProperty(key))) return false;
+  item.setDynamicProperty(ITEM_PLAN, plan.id);
+  item.setDynamicProperty(ITEM_PREVIEW, preview?.n);
+  const { name, lore } = describe(plan, preview);
+  item.nameTag = name;
+  item.setLore(lore);
+  inventory(player).setItem(slot, item);
+  return true;
+}
+
+// ---- Stage 1: a new plan. Choosing what it is for
+
+async function chooseForm(player, slot, item) {
+  const placed = previews.filter((p) => maySee(p, player));
+  const chosen = await ask(player, 'New Plan', (form, choose) => {
+    if (placed.length) {
+      form.label('Already in this world');
+      for (const preview of placed) form.button(`${planOf(preview).name} at ${placeText(preview)} (${DIMENSIONS[preview.dim] ?? preview.dim})`, () => choose({ preview }));
+      form.divider();
     }
-    if (!previews.includes(preview)) return;
-    if (action === 'remove') return takeAway(preview);
-    if (action === 'move') return startDraft(player, preview);
-    if (action !== 'materials' || (await materialsForm(player, preview)) !== 'back' || !previews.includes(preview)) return;
-  }
+    if (plans.length) form.label('A new structure');
+    else form.label('There are no structures yet. They are added on the web page of this server.');
+    for (const plan of plans) form.button(`${plan.name} (${plan.size.join(' x ')})`, () => choose({ plan }));
+  });
+  if (!chosen || !player.isValid) return;
+  const { preview } = chosen;
+  if (preview && !(previews.includes(preview) && maySee(preview, player))) return;
+  assign(player, slot, item, chosen.plan ?? planOf(preview), preview);
 }
 
-/** The name of the plan whose sign a player looks at. */
-function nameSigns() {
-  for (const player of world.getAllPlayers()) {
-    const [hit] = player.getEntitiesFromViewDirection({ maxDistance: 8, type: SIGN });
-    const preview = hit && previewOfSign(hit.entity);
-    if (preview && maySee(preview, player)) player.onScreenDisplay.setActionBar(`${planOf(preview).name}  ${barOf(progress.get(preview.n)?.percent ?? 0)}`);
-  }
-}
-const previewOfSign = (entity) => previews.find((p) => shown.get(p.n)?.sign?.id === entity.id);
-
-// ---- Stage 2: finding the place. The preview goes where the player looks.
-
-function startDraft(player, preview, isNew = false) {
-  if (draftOf(preview)) return player.sendMessage('Someone else is moving it.');
-  // Only one at a time.
-  cancelDraft(player.id);
-  const { dim, x, y, z, yaw, sign, hidden } = preview;
-  hide(preview);
-  recount(preview);
-  drafts.set(player.id, { preview, before: isNew ? undefined : { dim, x, y, z, yaw, sign, hidden }, sneaking: player.isSneaking });
-  preview.hidden = false;
-  if (isNew) {
-    // For when the player looks into the sky.
-    const [dx, dz] = AHEAD[wayOf(player)];
-    const { location: at } = player;
-    putAt(preview, { x: Math.floor(at.x) + dx * 3, y: Math.floor(at.y), z: Math.floor(at.z) + dz * 3 }, wayOf(player));
-  }
-  followLook();
-  update();
-}
-
-/** Back to where it was, or gone. */
-function cancelDraft(id) {
-  const draft = drafts.get(id);
-  if (!draft) return;
-  drafts.delete(id);
-  if (!draft.before) return takeAway(draft.preview);
-  Object.assign(draft.preview, draft.before);
-  changed(draft.preview);
-}
-
-function finishDraft(player, { preview }) {
-  drafts.delete(player.id);
-  preview.sign = findSign(preview, wayOf(player));
-  changed(preview);
-  player.sendMessage('Placed. Tap the sign in front of it for layers, materials and progress.');
-}
+// ---- Stage 2: a plan that is not placed. It appears where the player looks
 
 /** With the middle of its nearest edge at this block, behind it as the player sees it. */
 function putAt(preview, { x, y, z }, way) {
@@ -729,6 +630,28 @@ function putAt(preview, { x, y, z }, way) {
   preview.z += z - (dz ? (dz > 0 ? minZ : maxZ) : Math.floor((minZ + maxZ) / 2));
   preview.y = y;
 }
+
+function place(player, slot, item, plan) {
+  if (previews.length >= MAX_PREVIEWS) return player.sendMessage('There are too many structures in this world. Remove one first.');
+  const way = wayOf(player);
+  const [dx, dz] = AHEAD[way];
+  const { location: at } = player;
+  let target = { x: Math.floor(at.x) + dx, y: Math.floor(at.y), z: Math.floor(at.z) + dz };
+  const hit = player.getBlockFromViewDirection({ maxDistance: REACH, includePassableBlocks: false });
+  if (hit) {
+    const [x, y, z] = FACES[hit.face];
+    target = { x: hit.block.x + x, y: hit.block.y + y, z: hit.block.z + z };
+  }
+  const preview = { n: nextNumber, plan: plan.id, dim: player.dimension.id, x: 0, y: 0, z: 0, yaw: 0, mode: LAYERS.all, layer: 0, by: player.id, name: player.name, shared: false, hidden: false, locked: false };
+  putAt(preview, target, way);
+  if (!assign(player, slot, item, plan, preview)) return;
+  nextNumber++;
+  previews.push(preview);
+  save();
+  update();
+}
+
+// ---- Stage 3: placed. It can be moved and turned until it is locked
 
 /** A quarter turn around its middle. */
 function turnAround(preview) {
@@ -741,145 +664,175 @@ function turnAround(preview) {
   preview.z += whole((before.minZ + before.maxZ - after.minZ - after.maxZ) / 2);
 }
 
-function holdsPlan(player) {
-  const container = player.getComponent(EntityComponentTypes.Inventory)?.container;
-  return container?.getItem(player.selectedSlotIndex)?.typeId === ITEM;
+function moved(preview) {
+  follow(preview);
+  save();
+  update();
 }
 
-function followLook() {
-  for (const player of world.getAllPlayers()) {
-    const draft = drafts.get(player.id);
-    // With the menu open it stays, for the small steps there.
-    if (!draft || adjusting.has(player.id)) continue;
-    if (!holdsPlan(player)) {
-      player.onScreenDisplay.setActionBar('Take the Building Plan in your hand to go on');
-      continue;
-    }
-    const { preview } = draft;
-    const old = { ...preview };
-    if (player.isSneaking && !draft.sneaking) preview.yaw = (preview.yaw + 90) % 360;
-    draft.sneaking = player.isSneaking;
-    const hit = player.getBlockFromViewDirection({ maxDistance: LOOK, includePassableBlocks: false });
-    if (hit) {
-      const [x, y, z] = FACES[hit.face];
-      putAt(preview, { x: hit.block.x + x, y: hit.block.y + y, z: hit.block.z + z }, wayOf(player));
-    }
-    if (preview.dim !== player.dimension.id) {
-      preview.dim = player.dimension.id;
-      hide(preview);
-      update();
-    } else if (['x', 'y', 'z', 'yaw'].some((key) => old[key] !== preview[key])) follow(preview);
-    player.onScreenDisplay.setActionBar('Look where it should go. §eSneak§r: turn it. §eUse the plan§r: this is the place');
+/** One block the way the player looks. */
+function step(player, preview) {
+  const { x: pitch } = player.getRotation();
+  if (Math.abs(pitch) > 45) preview.y += pitch > 0 ? -1 : 1;
+  else {
+    const [dx, dz] = AHEAD[wayOf(player)];
+    preview.x += dx;
+    preview.z += dz;
   }
+  moved(preview);
 }
 
-/** Players with the menu for small steps open. */
-const adjusting = new Set();
-async function adjustForm(player, draft) {
-  const { preview } = draft;
-  const steps = new ObservableNumber(1, { clientWritable: true });
-  const move = (work) => () => {
-    if (drafts.get(player.id) !== draft) return;
-    work(Math.max(1, Math.round(steps.getData())));
-    follow(preview);
-    update();
-  };
-  /** `turns`: quarter turns clockwise from where the player looks. */
-  const go = (turns) => move((blocks) => {
-    const [x, z] = AHEAD[(wayOf(player) + turns) % 4];
-    preview.x += x * blocks;
-    preview.z += z * blocks;
-  });
-  adjusting.add(player.id);
-  try {
-    const action = await ask(player, planOf(preview).name, (form, choose) => {
-      form.button('Place it here', () => choose('place')).divider();
-      form.multiButtonRow([{ label: 'Left', onClick: go(3) }, { label: 'Forward', onClick: go(0) }, { label: 'Right', onClick: go(1) }]);
-      form.multiButtonRow([
-        { label: 'Down', onClick: move((blocks) => (preview.y -= blocks)) },
-        { label: 'Back', onClick: go(2) },
-        { label: 'Up', onClick: move((blocks) => (preview.y += blocks)) },
-      ]);
-      form.slider('Blocks per step', steps, 1, 16, { step: 1 });
-      form.button('Turn', move(() => turnAround(preview)));
-      form.divider().button('Keep looking for a place', () => choose('look')).button('Cancel', () => choose('cancel'));
+async function placedForm(player, preview) {
+  // Others can change a shared one meanwhile.
+  const isOpen = () => previews.includes(preview) && !preview.locked;
+  const action = await ask(player, planOf(preview).name, (form, choose) => {
+    form.button('Turn by 90°', () => {
+      if (!isOpen()) return;
+      turnAround(preview);
+      moved(preview);
     });
-    if (drafts.get(player.id) !== draft) return;
-    if (action === 'place') finishDraft(player, draft);
-    else if (action === 'cancel') cancelDraft(player.id);
-  } finally {
-    adjusting.delete(player.id);
+    form.button('Lock in place', () => choose('lock')).divider().button('Remove', () => choose('remove'));
+  });
+  if (!isOpen()) return;
+  if (action === 'remove') takeAway(preview);
+  if (action === 'lock') {
+    preview.locked = true;
+    recount(preview);
+    save();
   }
 }
 
-// ---- Stage 1: choosing a plan
+// ---- Stage 4: locked. For building: layers, materials, progress
 
-async function chooseForm(player) {
-  const placed = previews.filter((p) => !draftOf(p) && maySee(p, player) && p.dim === player.dimension.id);
-  const full = previews.length >= MAX_PREVIEWS;
-  const chosen = await ask(player, 'What do you want to build?', (form, choose) => {
-    if (!plans.length) form.label('There are no plans yet. They are added on the web page of this server.');
-    else if (full) form.label('There are too many previews in this world. Remove one first.');
-    else for (const plan of plans) form.button(`${plan.name} (${plan.size.join(' x ')})`, () => choose({ plan }));
-    if (placed.length) form.divider().button(`Placed plans (${placed.length})`, () => choose('placed'));
-  });
-  if (chosen === 'placed') return placedForm(player, placed);
-  if (!chosen || previews.length >= MAX_PREVIEWS) return;
-  const { id } = chosen.plan;
-  const n = Math.max(0, ...previews.map((p) => p.n)) + 1;
-  const preview = { n, plan: id, dim: player.dimension.id, x: 0, y: 0, z: 0, yaw: 0, mode: LAYERS.all, layer: 0, by: player.id, name: player.name, shared: false, marks: 1 };
-  previews.push(preview);
-  startDraft(player, preview, true);
+function layersChanged(preview) {
+  for (const [section, entity] of shownOf(preview).sections) if (entity.isValid) setLayers(preview, section, entity);
+  save();
+  update();
 }
 
-/** For signs that are far away or built over. */
-async function placedForm(player, placed) {
-  const { x, z } = player.location;
-  const near = placed
-    .map((preview) => ({ preview, distance: Math.round(Math.hypot(x - (preview.sign ?? preview).x, z - (preview.sign ?? preview).z)) }))
-    .sort((a, b) => a.distance - b.distance);
-  const chosen = await ask(player, 'Placed plans', (form, choose) => {
-    for (const { preview, distance } of near) form.button(`${planOf(preview).name}, ${distance} blocks away`, () => choose(preview));
-  });
-  if (previews.includes(chosen)) await previewForm(player, chosen);
+/** The next layer the way the player looks. After the last one, the whole structure is shown, and then the first one again. */
+function nextLayer(player, preview) {
+  const up = player.getRotation().x < 0;
+  const top = planOf(preview).size[1] - 1;
+  if (preview.mode === LAYERS.all) {
+    preview.mode = LAYERS.one;
+    preview.layer = up ? 0 : top;
+  } else if (preview.layer === (up ? top : 0)) preview.mode = LAYERS.all;
+  else preview.layer += up ? 1 : -1;
+  layersChanged(preview);
 }
 
-/** Players with an open menu: using an item can arrive more than once. */
+function changed(preview) {
+  // It appears again at once, for the right players.
+  hide(preview);
+  save();
+  update();
+}
+
+function takeAway(preview) {
+  hide(preview);
+  recount(preview);
+  previews = previews.filter((p) => p !== preview);
+  save();
+}
+
+function unlock(preview) {
+  preview.locked = false;
+  preview.hidden = false;
+  preview.mode = LAYERS.all;
+  recount(preview);
+  changed(preview);
+}
+
+async function lockedForm(player, preview) {
+  const writable = { clientWritable: true };
+  const isOpen = () => previews.includes(preview) && preview.locked && maySee(preview, player);
+  const ifOpen = (work) => (value) => {
+    if (isOpen()) work(value);
+  };
+  while (isOpen()) {
+    const built = new ObservableString(progressText(preview));
+    const visible = new ObservableBoolean(!preview.hidden, writable);
+    const viewers = new ObservableNumber(preview.shared ? 1 : 0, writable);
+    visible.subscribe(ifOpen((value) => {
+      preview.hidden = !value;
+      save();
+      update();
+    }));
+    viewers.subscribe(ifOpen((value) => {
+      preview.shared = value === 1;
+      changed(preview);
+    }));
+    if (!watching.has(preview.n)) watching.set(preview.n, new Set());
+    watching.get(preview.n).add(built);
+    let action;
+    try {
+      action = await ask(player, planOf(preview).name, (form, choose) => {
+        form.label(built).button('Materials', () => choose('materials')).divider();
+        form.toggle('Show the structure', visible);
+        if (preview.by === player.id) form.dropdown('Who sees it', viewers, [{ label: 'Only me', value: 0 }, { label: 'Everyone', value: 1 }]);
+        else form.label(`Shared by ${preview.name}`);
+        form.divider().button('Unlock', () => choose('unlock')).button('Remove', () => choose('remove'));
+      });
+    } finally {
+      watching.get(preview.n)?.delete(built);
+    }
+    if (!isOpen()) return;
+    if (action === 'remove') return takeAway(preview);
+    if (action === 'unlock') return unlock(preview);
+    if (action !== 'materials' || (await materialsForm(player, preview)) !== 'back') return;
+  }
+}
+
+// ---- The two keys
+
+/** Players with an open menu. */
 const busy = new Set();
-/** Player id → the preview whose sign was tapped. With the plan in the hand, the use of the item arrives too. */
-const tapped = new Map();
+/** Player id → when the item was last used, and when attack last did something. */
+const used = new Map();
+const stepped = new Map();
+
 function use(player) {
   const { id } = player;
-  if (busy.has(id)) return;
+  // Using it on a block arrives twice, and again and again while the key is held.
+  const last = used.get(id) ?? -PAUSE;
+  used.set(id, system.currentTick);
+  if (busy.has(id) || system.currentTick - last < PAUSE) return;
   busy.add(id);
   system.runTimeout(async () => {
     try {
-      const draft = drafts.get(id);
-      const sign = tapped.get(id);
-      if (draft) await adjustForm(player, draft);
-      else if (previews.includes(sign)) await previewForm(player, sign);
-      else await chooseForm(player);
+      const slot = player.selectedSlotIndex;
+      const item = heldItem(player);
+      if (!isPlan(item)) return;
+      const { plan, preview } = readItem(player, item);
+      if (!plan) await chooseForm(player, slot, item);
+      else if (!preview) place(player, slot, item, plan);
+      else if (preview.locked) await lockedForm(player, preview);
+      else await placedForm(player, preview);
+      if (player.isValid) describeItems(player);
     } catch (err) {
       // For example, the player left meanwhile.
       console.warn(`Building plans: ${err}`);
     } finally {
       busy.delete(id);
-      tapped.delete(id);
     }
   }, 2);
 }
 
-world.afterEvents.playerInteractWithEntity.subscribe(({ player, target }) => {
-  const preview = target.isValid && target.typeId === SIGN ? previewOfSign(target) : undefined;
-  if (!preview || !maySee(preview, player)) return;
-  tapped.set(player.id, preview);
-  use(player);
-});
-world.afterEvents.playerLeave.subscribe(({ playerId }) => {
-  busy.delete(playerId);
-  adjusting.delete(playerId);
-  cancelDraft(playerId);
-});
+function attack(player) {
+  const { id } = player;
+  // One click can arrive as more than one event. While the key is held, they go on.
+  if (busy.has(id) || system.currentTick - (stepped.get(id) ?? -PAUSE) < PAUSE) return;
+  const item = heldItem(player);
+  if (!isPlan(item)) return;
+  const { preview } = readItem(player, item);
+  if (!preview) return;
+  stepped.set(id, system.currentTick);
+  if (preview.dim !== player.dimension.id) return player.onScreenDisplay.setActionBar(`This structure is in another dimension: ${DIMENSIONS[preview.dim] ?? preview.dim}`);
+  if (!preview.locked) return step(player, preview);
+  if (preview.hidden) return player.onScreenDisplay.setActionBar('This structure is hidden. Use the plan to show it.');
+  nextLayer(player, preview);
+}
 
 const FACES = { Up: [0, 1, 0], Down: [0, -1, 0], North: [0, 0, -1], South: [0, 0, 1], West: [-1, 0, 0], East: [1, 0, 0] };
 system.beforeEvents.startup.subscribe(({ itemComponentRegistry }) => {
@@ -893,6 +846,31 @@ system.beforeEvents.startup.subscribe(({ itemComponentRegistry }) => {
   });
 });
 
+world.afterEvents.playerSwingStart.subscribe(({ player, swingSource }) => {
+  if (swingSource === EntitySwingSource.Attack || swingSource === EntitySwingSource.Mine) attack(player);
+});
+world.afterEvents.entityHitBlock.subscribe(({ damagingEntity }) => {
+  if (damagingEntity instanceof Player) attack(damagingEntity);
+});
+// A plan is no tool and no weapon.
+world.beforeEvents.playerBreakBlock.subscribe((event) => {
+  if (isPlan(event.itemStack)) event.cancel = true;
+});
+world.beforeEvents.entityHurt.subscribe((event) => {
+  const { damagingEntity, cause } = event.damageSource;
+  if (cause === EntityDamageCause.entityAttack && damagingEntity instanceof Player && isPlan(heldItem(damagingEntity))) event.cancel = true;
+});
+world.afterEvents.playerLeave.subscribe(({ playerId }) => {
+  busy.delete(playerId);
+  used.delete(playerId);
+  stepped.delete(playerId);
+});
+
+/** Not while a player moves something: it would only be in the way of the next step. */
+function describeAll() {
+  for (const player of world.getAllPlayers()) if (system.currentTick - (stepped.get(player.id) ?? -QUIET) >= QUIET) describeItems(player);
+}
+
 world.afterEvents.worldLoad.subscribe(() => {
   load();
   save();
@@ -904,8 +882,7 @@ world.afterEvents.worldLoad.subscribe(() => {
     }
   };
   system.runInterval(safely(update), 20);
-  system.runInterval(safely(followLook), 2);
-  system.runInterval(safely(nameSigns), 10);
+  system.runInterval(safely(describeAll), 10);
   system.runInterval(safely(remind), 100);
   system.runJob(checkForever());
   system.runJob(countForever());

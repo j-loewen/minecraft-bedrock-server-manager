@@ -555,7 +555,7 @@
   "plans": {
     "title": "Building plans",
     "onHint": "Players see your builds as a see-through preview and build them block by block.",
-    "howTo": "In the game: craft a Building Plan from paper and blue dye. Use it to choose a build, look where it should go, sneak to turn it, and use it again to place it. Then tap the sign in front of the preview for layers, materials and who can see it. Wrong blocks are marked in red.",
+    "howTo": "In the game: craft a New Plan from paper and blue dye and use it to choose a structure. Use it again to place the structure where you look. Attack moves it one block the way you look; use the plan to turn it and to lock it. Once it is locked, attack goes through the layers, and using the plan shows progress, materials and who can see it. Wrong blocks are marked in red.",
     "hint": "Structures of Bedrock (.mcstructure) or Litematica (.litematic).",
     "add": "Add plans",
     "added_one": "{{count}} plan added",

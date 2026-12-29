@@ -243,7 +243,7 @@ describe('the script of the picture frames', () => {
       world: { afterEvents: { playerInteractWithEntity: on('interact'), entityHitEntity: on('hit') } },
     }));
     vi.doMock('@minecraft/server-ui', () => fakeForms(answers, []));
-    const script = path.resolve(import.meta.dirname, '../pictures-pack/behavior/scripts/main.js');
+    const script = path.resolve(import.meta.dirname, '../features/pictures/pack/behavior/scripts/main.js');
     vi.doMock(path.join(path.dirname(script), 'pictures.js'), () => ({ pack: 'x', pictures: [{ id: 7, name: 'Cat', width: 200, height: 100, icon: 'x' }] }));
     await import(pathToFileURL(script).href);
     handlers.startup!({ itemComponentRegistry: { registerCustomComponent: (_: string, c: { onUseOn: typeof use }) => (use = c.onUseOn) } });

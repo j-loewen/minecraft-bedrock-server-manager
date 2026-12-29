@@ -21,9 +21,9 @@ interface Table {
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-/** The folder "plans" of the server: next to the bundle, or at the package root in dev. */
+/** The folder "features/structures" of the server: next to the bundle, or at the package root in dev. */
 export function plansDir(): string {
-  const candidates = [path.join(here, 'plans'), path.resolve(here, '../../../plans')];
+  const candidates = [path.join(here, 'features/structures'), path.resolve(here, '../../../features/structures')];
   const found = candidates.find((dir) => fs.existsSync(path.join(dir, 'blocks.json.gz')));
   if (!found) throw new Error(`Files for building plans not found (looked in ${candidates.join(', ')})`);
   return found;
