@@ -75,10 +75,11 @@ function PlanRow({ world, plan: { id, name, size, blocks }, onShow }: { world: s
     else setText(null);
   };
   return (
-    <Group gap="xs" wrap="nowrap">
-      <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
+    <Stack gap={2}>
+      <Group gap="xs" wrap="nowrap">
         <TextInput
           size="xs"
+          style={{ flex: 1, minWidth: 0 }}
           aria-label={t('plans.name', { name })}
           maxLength={64}
           value={text ?? name}
@@ -89,15 +90,15 @@ function PlanRow({ world, plan: { id, name, size, blocks }, onShow }: { world: s
             if (e.key === 'Enter') e.currentTarget.blur();
           }}
         />
-        <Text size="xs" c="dimmed">{size.join(' × ')}, {t('plans.blocks', { count: blocks })}</Text>
-      </Stack>
-      <ActionIcon variant="subtle" aria-label={t('plans.materialsOf', { name })} onClick={onShow}>
-        <IconListDetails size={18} />
-      </ActionIcon>
-      <ActionIcon variant="subtle" color="red" loading={remove.isPending} aria-label={t('plans.delete', { name })} onClick={() => ask(t('plans.confirmDelete', { name })) && remove.mutate({ world, id })}>
-        <IconTrash size={18} />
-      </ActionIcon>
-    </Group>
+        <ActionIcon variant="subtle" aria-label={t('plans.materialsOf', { name })} onClick={onShow}>
+          <IconListDetails size={18} />
+        </ActionIcon>
+        <ActionIcon variant="subtle" color="red" loading={remove.isPending} aria-label={t('plans.delete', { name })} onClick={() => ask(t('plans.confirmDelete', { name })) && remove.mutate({ world, id })}>
+          <IconTrash size={18} />
+        </ActionIcon>
+      </Group>
+      <Text size="xs" c="dimmed">{size.join(' × ')}, {t('plans.blocks', { count: blocks })}</Text>
+    </Stack>
   );
 }
 
