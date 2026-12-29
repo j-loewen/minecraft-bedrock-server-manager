@@ -1,8 +1,8 @@
 import zlib from 'node:zlib';
-import { PLAN_MAX_SIZE, PLAN_MAX_VOLUME } from '@bedrock/shared';
+import { PLAN_MAX_SIZE, PLAN_MAX_VOLUME, type PlanDto } from '@bedrock/shared';
 import { badRequest } from '../../lib/errors';
 import { isObject, readNbtValues, type NbtObject, type NbtValue } from '../../lib/nbt-values';
-import { fromJava, type Block } from './blocks';
+import { fromJava, legacyBlocks, parseJava, type Block, type JavaBlock } from './blocks';
 
 /** Any position that the plan says nothing about, and one that has to be empty. */
 export const VOID = 0;
@@ -12,7 +12,7 @@ export const FIRST = 2;
 
 /** A build, no matter which file it came from. */
 export interface Structure {
-  format: 'mcstructure' | 'litematic';
+  format: PlanDto['format'];
   /** x, y, z */
   size: [number, number, number];
   palette: Block[];
@@ -26,7 +26,7 @@ const MAX_UNPACKED = 128 * 1024 * 1024;
 /** Parts of the technique of other blocks, or invisible: nobody can place them. */
 const NOTHING = /^(structure_void|moving_block|(sticky_)?piston_arm_collision|light_block.*|bubble_column|unknown)$/;
 
-const invalid = () => badRequest('This is not a structure of Minecraft (.mcstructure or .litematic)', 'plan_invalid');
+const invalid = () => badRequest('This is not a structure of Minecraft (.mcstructure, .litematic, .schem or .schematic)', 'plan_invalid');
 const tooLarge = () => badRequest(`A plan has at most ${PLAN_MAX_SIZE.join(' x ')} blocks`, 'plan_too_large');
 
 /** Builds the palette of a structure: the same block gets the same number. */
@@ -94,8 +94,8 @@ function readBedrock(data: Buffer): Structure {
   return { format: 'mcstructure', size, palette, cells, untranslated: new Map() };
 }
 
-function readLitematic(data: Buffer): Structure {
-  const regions = Object.values(object(readNbtValues(zlib.gunzipSync(data, { maxOutputLength: MAX_UNPACKED }), 'big').Regions)).map((value) => {
+function readLitematic(root: NbtObject): Structure {
+  const regions = Object.values(object(root.Regions)).map((value) => {
     const region = object(value);
     const [at, extent] = [object(region.Position), object(region.Size)];
     const axes = (['x', 'y', 'z'] as const).map((axis) => {
@@ -149,10 +149,102 @@ function readLitematic(data: Buffer): Structure {
   return { format: 'litematic', size, palette, cells, untranslated };
 }
 
+/** Width, height and length of WorldEdit's files: numbers without a sign. */
+const sizeOf = (root: NbtObject) => [root.Width, root.Height, root.Length].map((n) => number(n) & 0xffff) as Structure['size'];
+
+/** Collects blocks of Java that are named one by one. */
+function javaBuilder() {
+  const { palette, add } = paletteBuilder();
+  const untranslated = new Map<string, number>();
+  /** Returns what to call for each block of this kind. */
+  const kind = ({ name, properties }: JavaBlock) => {
+    const block = fromJava(name, properties);
+    const index = add(block ?? { name: `java:${name.replace(/^minecraft:/, '')}`, states: {} });
+    return () => {
+      if (!block) untranslated.set(name, (untranslated.get(name) ?? 0) + 1);
+      return index;
+    };
+  };
+  return { palette, untranslated, kind };
+}
+
+/** WorldEdit since Java 1.13 (Sponge, versions 1 to 3). */
+function readSchem(root: NbtObject): Structure {
+  const size = sizeOf(root);
+  const cells = cellsFor(size);
+  // Version 3 has the blocks in a part of their own.
+  const blocks = isObject(root.Blocks) ? root.Blocks : root;
+  const data = blocks.Data ?? blocks.BlockData;
+  if (!Buffer.isBuffer(data)) throw invalid();
+  const { palette, untranslated, kind } = javaBuilder();
+  const kinds = new Map(Object.entries(object(blocks.Palette)).map(([text, value]) => [number(value), kind(parseJava(text))]));
+  let at = 0;
+  for (let i = 0; i < cells.length; i++) {
+    // Seven bits per byte, the lowest first. The highest bit says that more follow.
+    let value = 0;
+    for (let shift = 0; ; shift += 7) {
+      const byte = data[at++];
+      if (byte === undefined || shift > 28) throw invalid();
+      value |= (byte & 127) << shift;
+      if (byte < 128) break;
+    }
+    const block = kinds.get(value);
+    if (!block) throw invalid();
+    cells[i] = block();
+  }
+  return { format: 'schem', size, palette, cells, untranslated };
+}
+
+/** MCEdit and WorldEdit until Java 1.12: blocks are numbers. */
+function readSchematic(root: NbtObject): Structure {
+  const size = sizeOf(root);
+  const cells = cellsFor(size);
+  const { Blocks: ids, Data: data, AddBlocks: more } = root;
+  if (!Buffer.isBuffer(ids) || !Buffer.isBuffer(data) || ids.length < cells.length || data.length < cells.length) throw invalid();
+  const known = legacyBlocks();
+  const numberAt = (i: number) => {
+    // Ids above 255 have four more bits, two blocks per byte.
+    const high = Buffer.isBuffer(more) ? ((more[i >> 1] ?? 0) >> (i % 2 ? 4 : 0)) & 15 : 0;
+    return ((high << 8) | ids[i]!) * 16 + (data[i]! & 15);
+  };
+  const { palette, untranslated, kind } = javaBuilder();
+  const kinds = new Map<string, () => number>();
+  const layer = size[0] * size[2];
+  for (let i = 0; i < cells.length; i++) {
+    const value = numberAt(i);
+    let block = known[value];
+    let key = String(value);
+    const { half } = block?.properties ?? {};
+    if (block && (half === 'lower' || half === 'upper')) {
+      // Doors and tall plants: each half only knows a part.
+      const other = half === 'lower' ? i + layer : i - layer;
+      const partner = other >= 0 && other < cells.length ? numberAt(other) : -1;
+      const { properties: rest } = known[partner] ?? {};
+      if (partner >> 4 === value >> 4 && rest && rest.half !== half) {
+        const [lower, upper] = half === 'lower' ? [block, known[partner]!] : [known[partner]!, block];
+        key += `,${partner}`;
+        const { hinge, powered } = upper.properties;
+        block = { name: lower.name, properties: { ...lower.properties, ...(hinge && powered ? { hinge, powered } : {}), half } };
+      }
+    }
+    let one = kinds.get(key);
+    if (!one) kinds.set(key, (one = kind(block ?? { name: `block_${value >> 4}:${value & 15}`, properties: {} })));
+    cells[i] = one();
+  }
+  return { format: 'schematic', size, palette, cells, untranslated };
+}
+
+function readJava(data: Buffer): Structure {
+  const file = readNbtValues(zlib.gunzipSync(data, { maxOutputLength: MAX_UNPACKED }), 'big');
+  if (file.Regions) return readLitematic(file);
+  const root = isObject(file.Schematic) ? file.Schematic : file;
+  return Buffer.isBuffer(root.Blocks) ? readSchematic(root) : readSchem(root);
+}
+
 /** Reads a build. The kind of file is known by its content. */
 export function readStructure(data: Buffer): Structure {
   try {
-    return data[0] === 0x1f && data[1] === 0x8b ? readLitematic(data) : readBedrock(data);
+    return data[0] === 0x1f && data[1] === 0x8b ? readJava(data) : readBedrock(data);
   } catch (err) {
     // Anything but our own errors: damaged, or something else.
     if (err instanceof Error && 'statusCode' in err) throw err;

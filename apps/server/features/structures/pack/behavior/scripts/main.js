@@ -516,8 +516,9 @@ async function materialsForm(player, preview) {
     .map(([id, { needed, built }]) => ({ id, needed, left: needed - built, has: has.get(id) ?? 0 }))
     .sort((a, b) => b.left - a.left);
   const texts = lines.map(({ id, needed, left, has: own }) => {
-    if (left <= 0) return `§a${pretty(id)}: all ${needed} are built§r`;
-    return `${own >= left ? '§a' : '§c'}${pretty(id)}: ${left} of ${needed} to go, you have ${own}§r`;
+    // Green: built. White: enough in the inventory. Orange: some. Red: none.
+    const colour = left <= 0 ? '§a' : own >= left ? '§f' : own > 0 ? '§6' : '§c';
+    return `${colour}${left > 0 ? left : needed}x ${pretty(id)}§r`;
   });
   const share = total.blocks ? Math.floor((total.ok / total.blocks) * 100) : 100;
   const head = [`${preview.mode === LAYERS.all ? 'Whole structure' : layerText(preview)}: ${share}% built (${total.ok} of ${total.blocks} blocks)`];

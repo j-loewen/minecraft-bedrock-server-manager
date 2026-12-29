@@ -6,12 +6,12 @@ import zlib from 'node:zlib';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { AddonsDto, PlanContentsDto, PlansDto } from '@bedrock/shared';
-import { fromJava, shapeOf } from '../src/bedrock/plans/blocks';
+import { fromJava, legacyBlocks, shapeOf } from '../src/bedrock/plans/blocks';
 import { readStructure, type Structure } from '../src/bedrock/plans/structure';
 import type { AppConfig } from '../src/config';
 import { decodePng, decodeTga, encodePng } from '../src/lib/pixels';
 import { client, makeApp, SETUP, waitForState } from './helpers';
-import { litematic, mcstructure, nbt } from './structures';
+import { litematic, mcstructure, nbt, varints } from './structures';
 import { fakeForms, type Answer } from './forms';
 
 /** The block at a position, as "name" with its states; undefined: the plan says nothing. */
@@ -61,6 +61,57 @@ describe('structures', () => {
     // The lowest corner of the second part.
     expect(blockIn(read, 0, 5, 2)).toMatchObject({ name: 'stone' });
     expect(blockIn(read, 0, 0, 0)).toBeUndefined();
+  });
+
+  it('of WorldEdit are read in all versions', () => {
+    // More than 127 kinds need two bytes.
+    const names = ['air', 'stone', 'oak_stairs[facing=west,half=top]', 'nope:thing', ...Array.from({ length: 200 }, (_, i) => `oak_log[axis=${'xyz'[i % 3]}]${' '.repeat(i)}`)];
+    const Palette = Object.fromEntries(names.map((name, i) => [name.startsWith('nope') ? name : `minecraft:${name}`, i]));
+    const cells = [0, 1, 2, 3, 0, 1];
+    const [size, blocks] = [{ Width: 3, Height: 2, Length: 1 }, varints(cells)];
+    const files: Parameters<typeof nbt>[0][] = [
+      { Version: 2, ...size, Palette, BlockData: blocks },
+      { Schematic: { Version: 3, ...size, Blocks: { Palette, Data: blocks } } },
+    ];
+    for (const file of files) {
+      const read = readStructure(zlib.gzipSync(nbt(file, false)));
+      expect(read).toMatchObject({ format: 'schem', size: [3, 2, 1] });
+      expect(blockIn(read, 0, 0, 0)).toBe('air');
+      expect(blockIn(read, 1, 0, 0)).toEqual({ name: 'stone', states: {} });
+      expect(blockIn(read, 2, 0, 0)).toMatchObject({ name: 'oak_stairs', states: { weirdo_direction: 1, upside_down_bit: true } });
+      expect(blockIn(read, 0, 1, 0)).toMatchObject({ name: 'java:nope:thing' });
+      expect([...read.untranslated]).toEqual([['nope:thing', 1]]);
+    }
+    const long = nbt({ Width: 2, Height: 1, Length: 1, Palette: { 'minecraft:stone': 300, 'minecraft:dirt': 5 }, BlockData: varints([300, 5]) }, false);
+    expect(blockIn(readStructure(zlib.gzipSync(long)), 1, 0, 0)).toMatchObject({ name: 'dirt' });
+    for (const bad of [varints([300]), varints([300, 6]), Buffer.from([255, 255, 255, 255, 255, 255])]) {
+      const file = nbt({ Width: 2, Height: 1, Length: 1, Palette: { 'minecraft:stone': 300 }, BlockData: bad }, false);
+      expect(() => readStructure(zlib.gzipSync(file))).toThrow('not a structure');
+    }
+  });
+
+  it('from before Java 1.13 are translated from numbers', () => {
+    // All that Minecraft had are still known.
+    expect(legacyBlocks()).toHaveLength(4096);
+    expect(legacyBlocks().filter(({ name, properties }) => !fromJava(name, properties))).toEqual([]);
+    // Side by side: a door, a lilac, oak stairs above granite, and a block of a mod.
+    const lower = [[64, 1], [175, 1], [1, 1], [44, 1]];
+    const upper = [[64, 9], [175, 8], [53, 6], [300 - 256, 2]];
+    const all = [...lower, ...upper] as [number, number][];
+    const read = readStructure(zlib.gzipSync(nbt({
+      Materials: 'Alpha', Width: 4, Height: 2, Length: 1,
+      Blocks: Buffer.from(all.map(([id]) => id)), Data: Buffer.from(all.map(([, data]) => data)), AddBlocks: Buffer.from([0, 0, 0, 0x10]),
+    }, false)));
+    expect(read).toMatchObject({ format: 'schematic', size: [4, 2, 1] });
+    const door = (half: string) => fromJava('oak_door', { facing: 'south', half, hinge: 'right', open: 'false' })!;
+    expect(blockIn(read, 0, 0, 0)).toEqual(door('lower'));
+    expect(blockIn(read, 0, 1, 0)).toEqual(door('upper'));
+    expect(blockIn(read, 1, 0, 0)).toEqual(fromJava('lilac', { half: 'lower' }));
+    expect(blockIn(read, 1, 1, 0)).toEqual(fromJava('lilac', { half: 'upper' }));
+    expect(blockIn(read, 2, 0, 0)).toMatchObject({ name: 'granite' });
+    expect(blockIn(read, 2, 1, 0)).toEqual(fromJava('oak_stairs', { facing: 'south', half: 'top' }));
+    expect(blockIn(read, 3, 0, 0)).toEqual(fromJava('sandstone_slab', { type: 'bottom' }));
+    expect([...read.untranslated]).toEqual([['block_300:2', 1]]);
   });
 
   it('are refused when damaged or too large, without using much memory', () => {
@@ -534,6 +585,10 @@ describe('the script of the building plans', () => {
     expect(alice.items[0]!.nameTag).toBe('§r§9Step');
     await run();
     expect(marks()).toMatchObject([{ location: { x: 10.5, y: 64, z: 10.5 }, props: { kind: 0 } }]);
+    // White: she has enough stone with her. Red: no stairs.
+    await useIt(alice, (form) => form.press('Materials'), () => undefined);
+    expect(forms.at(-1)).toContain('§f1x Stone§r');
+    expect(forms.at(-1)).toContain('§c1x Oak stairs§r');
     put(10, 64, 10, 'stone');
     put(11, 64, 10, 'oak_stairs', { weirdo_direction: 1, upside_down_bit: false, 'minecraft:corner': 'inner_left' });
     await run();
@@ -565,7 +620,7 @@ describe('the script of the building plans', () => {
 
     // The menu: materials and back, hiding, and who sees it.
     await useIt(alice, (form) => form.press('Materials'), (form) => form.press('Back'), () => undefined);
-    expect(forms.some((f) => f.includes('100% built (2 of 2 blocks)') && f.includes('Stone: all 1 are built'))).toBe(true);
+    expect(forms.some((f) => f.includes('100% built (2 of 2 blocks)') && f.includes('§a1x Stone§r'))).toBe(true);
     await useIt(alice, (form) => form.set('Show the structure', false));
     expect(sections()).toEqual([]);
     expect(lore(alice)).toContain('Hidden');

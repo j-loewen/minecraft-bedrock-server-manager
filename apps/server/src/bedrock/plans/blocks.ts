@@ -29,6 +29,24 @@ export function plansDir(): string {
   return found;
 }
 
+let legacy: JavaBlock[] | undefined;
+/** Until Java 1.12, blocks were numbers: id * 16 + data. Made by dev/LegacyBlocks.java. */
+export function legacyBlocks(): JavaBlock[] {
+  legacy ??= (JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(plansDir(), 'legacy-blocks.json.gz'))).toString()) as string[]).map(parseJava);
+  return legacy;
+}
+
+export interface JavaBlock {
+  name: string;
+  properties: Record<string, string>;
+}
+/** "minecraft:oak_log[axis=x]" */
+export function parseJava(text: string): JavaBlock {
+  const [name = '', rest = ''] = text.split('[');
+  const pairs = rest.replace(']', '').split(',').filter(Boolean).map((pair) => pair.split('='));
+  return { name, properties: Object.fromEntries(pairs.map(([key = '', value = '']) => [key, value])) };
+}
+
 let loaded: (Table & { byName: Map<string, number[]> }) | undefined;
 function table() {
   if (!loaded) {

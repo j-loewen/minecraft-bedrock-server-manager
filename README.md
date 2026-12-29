@@ -81,7 +81,7 @@ Your own images (PNG, JPEG) on the walls of a world. Switch it on, add images, a
 
 ### Building plans
 
-Like Litematica on Java, but for everyone who joins, without a mod: players see a build as a see-through preview and build it block by block. Switch it on, add `.mcstructure` files (from a structure block in Bedrock) or `.litematic` files (from Litematica in Java), and restart the server. In the game, craft a Building Plan (paper and blue dye). Each plan is for one structure, and you control everything with the plan in your hand:
+Like Litematica on Java, but for everyone who joins, without a mod: players see a build as a see-through preview and build it block by block. Switch it on, add `.mcstructure` files (from a structure block in Bedrock), `.litematic` files (from Litematica in Java) or `.schem` and `.schematic` files (from WorldEdit in Java), and restart the server. In the game, craft a Building Plan (paper and blue dye). Each plan is for one structure, and you control everything with the plan in your hand:
 
 | Plan (colour of its name) | Use | Attack |
 |---|---|---|
@@ -92,11 +92,14 @@ Like Litematica on Java, but for everyone who joins, without a mod: players see 
 
 Hold attack to repeat it. A plan never breaks blocks. In the inventory, the plan says where its structure is, which layer is shown and how much is built.
 
+The list of materials shows how many blocks are still to be placed. Green: all are built. White: you have enough with you. Orange: you have some. Red: you have none.
+
 Once it is locked, wrong blocks near you are marked in red, blocks that look the wrong way in orange. Nothing is ever placed for you.
 
 - Players see previews only with the server's resource pack, which they are offered when they join. Every plan makes that download larger.
 - The first time a block is needed, its texture is downloaded from [Mojang's examples](https://github.com/Mojang/bedrock-samples), so adding a plan needs an internet connection.
 - Java blocks are translated to Bedrock. The few that Bedrock doesn't have are shown as plain blocks. Redstone from Java often works differently in Bedrock, even if every block is right.
+- `.schematic` files are from before Java 1.13. They lose the colours of beds and banners, the kinds of heads, and what is in flower pots.
 - Contents of chests, entities (such as item frames) and water inside of other blocks are not shown. Some shapes are simplified.
 - A plan has at most 256 × 384 × 256 blocks. Of large ones, only the parts near players are shown.
 - Tables of block names and shapes: [GeyserMC/mappings](https://github.com/GeyserMC/mappings) (MIT).

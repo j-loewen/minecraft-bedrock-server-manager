@@ -43,7 +43,7 @@ export function WorldPlans({ world, data: { on, plans }, onOpen }: { world: stri
       <Text size="sm" mb="md">{t('plans.howTo')}</Text>
       <Group justify="space-between" wrap="nowrap" mb="md">
         <Text size="sm" c="dimmed">{t('plans.hint')}</Text>
-        <FileButton multiple accept=".mcstructure,.litematic" onChange={(files) => void send(files)}>
+        <FileButton multiple accept=".mcstructure,.litematic,.schem,.schematic" onChange={(files) => void send(files)}>
           {(props) => <Button {...props} style={{ flexShrink: 0 }} leftSection={<IconUpload size={16} />} loading={left > 0}>{t('plans.add')}</Button>}
         </FileButton>
       </Group>

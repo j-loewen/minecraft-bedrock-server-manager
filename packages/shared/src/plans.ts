@@ -15,7 +15,7 @@ export interface PlanDto {
   /** Previews in the world refer to it, so it is never used again. */
   id: number;
   name: string;
-  format: 'mcstructure' | 'litematic';
+  format: 'mcstructure' | 'litematic' | 'schem' | 'schematic';
   size: [number, number, number];
   blocks: number;
   /** Visible sides of blocks. */

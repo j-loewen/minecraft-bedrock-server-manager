@@ -1,7 +1,7 @@
 import zlib from 'node:zlib';
 
-/** Values for `nbt`: booleans are bytes, whole numbers ints, Int32Array lists of ints, bigint[] arrays of longs. */
-export type Value = boolean | number | string | Int32Array | bigint[] | { list: Value[] } | { [key: string]: Value };
+/** Values for `nbt`: booleans are bytes, buffers arrays of bytes, whole numbers ints, Int32Array lists of ints, bigint[] arrays of longs. */
+export type Value = boolean | number | string | Int32Array | Buffer | bigint[] | { list: Value[] } | { [key: string]: Value };
 
 /** Writes NBT files for tests. */
 export function nbt(root: { [key: string]: Value }, little: boolean): Buffer {
@@ -23,6 +23,7 @@ export function nbt(root: { [key: string]: Value }, little: boolean): Buffer {
     if (typeof v === 'boolean') return 1;
     if (typeof v === 'number') return 3;
     if (typeof v === 'string') return 8;
+    if (Buffer.isBuffer(v)) return 7;
     if (Array.isArray(v)) return 12;
     return v instanceof Int32Array || isList(v) ? 9 : 10;
   };
@@ -30,7 +31,10 @@ export function nbt(root: { [key: string]: Value }, little: boolean): Buffer {
     if (typeof v === 'boolean') out.push(Buffer.from([v ? 1 : 0]));
     else if (typeof v === 'number') int(v);
     else if (typeof v === 'string') string(v);
-    else if (Array.isArray(v)) {
+    else if (Buffer.isBuffer(v)) {
+      int(v.length);
+      out.push(v);
+    } else if (Array.isArray(v)) {
       int(v.length);
       for (const n of v) {
         const b = Buffer.alloc(8);
@@ -81,6 +85,16 @@ export function mcstructure(size: Size, palette: [string, States][], at: (x: num
     },
     true,
   );
+}
+
+/** Numbers as in .schem files: seven bits per byte. */
+export function varints(values: number[]): Buffer {
+  const out: number[] = [];
+  for (let value of values) {
+    for (; value > 127; value >>= 7) out.push((value & 127) | 128);
+    out.push(value);
+  }
+  return Buffer.from(out);
 }
 
 interface Region {

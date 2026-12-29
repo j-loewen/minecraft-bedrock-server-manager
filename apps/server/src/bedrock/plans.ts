@@ -38,7 +38,7 @@ const stateSchema = z
         z.object({
           id: z.number().int().min(1),
           name: z.string().max(64),
-          format: z.enum(['mcstructure', 'litematic']),
+          format: z.enum(['mcstructure', 'litematic', 'schem', 'schematic']),
           size: z.tuple([count, count, count]),
           blocks: count,
           sides: count,
