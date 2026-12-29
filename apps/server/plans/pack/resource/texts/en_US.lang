@@ -1,3 +1,5 @@
 item.bsm_plans:plan=Building Plan
 entity.bsm_plans:section.name=Building Plan
 entity.bsm_plans:mark.name=Building Plan
+action.interact.bsm_plans=Open the plan
+entity.bsm_plans:sign.name=Building Plan

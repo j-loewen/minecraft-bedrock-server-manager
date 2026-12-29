@@ -294,12 +294,15 @@ describe('the script of the building plans', () => {
   const saved: Record<string, string> = {};
   const blocks = new Map<string, [string, Record<string, unknown>]>();
   const bars: string[] = [];
+  let ids = 0;
   let entities: Entity[] = [];
   class Entity {
     isValid = true;
+    id = String(ids++);
     props: Record<string, unknown> = {};
     constructor(public typeId: string, public location: Place) {}
     setProperty = (key: string, value: unknown) => (this.props[key.replace('bsm_plans:', '')] = value);
+    teleport = (at: Place) => (this.location = at);
     remove = () => {
       this.isValid = false;
       entities = entities.filter((e) => e !== this);
@@ -323,7 +326,13 @@ describe('the script of the building plans', () => {
     dimension = dimension;
     location = { x: 10.5, y: 64, z: 10.5 };
     sees = new Set<Entity>();
-    items = [{ typeId: 'minecraft:stone', amount: 5 }];
+    items = [{ typeId: 'bsm_plans:plan', amount: 1 }, { typeId: 'minecraft:stone', amount: 5 }];
+    selectedSlotIndex = 0;
+    isSneaking = false;
+    /** The block they look at from above. */
+    looksAt: Place | undefined;
+    getBlockFromViewDirection = () => this.looksAt && { block: this.looksAt, face: 'Up' };
+    getEntitiesFromViewDirection = () => signs().map((entity) => ({ entity }));
     constructor(public id: string, public name = id) {}
     getRotation = () => ({ x: 0, y: 0 });
     getComponent = () => ({ container: { size: this.items.length, getItem: (i: number) => this.items[i] } });
@@ -332,8 +341,6 @@ describe('the script of the building plans', () => {
     onScreenDisplay = { setActionBar: (text: string) => bars.push(text) };
   }
   const players = [new Player('a'), new Player('b')] as [Player, Player];
-  /** In the list of previews near the player. */
-  const step: Answer = (form) => form.press('Step');
   /** Lets the game run: what is due, and jobs up to an end of the endless one. */
   const run = async () => {
     intervals.forEach((work) => work());
@@ -343,6 +350,7 @@ describe('the script of the building plans', () => {
     await new Promise((r) => setTimeout(r, 10));
   };
   const sections = () => entities.filter((e) => e.typeId === 'bsm_plans:section');
+  const signs = () => entities.filter((e) => e.typeId === 'bsm_plans:sign');
   const marks = () => entities.filter((e) => e.typeId === 'bsm_plans:mark');
   const put = (x: number, y: number, z: number, name: string, states = {}) => blocks.set(`${x},${y},${z}`, [`minecraft:${name}`, states]);
 
@@ -365,7 +373,7 @@ describe('the script of the building plans', () => {
         runJob: (job: Iterator<unknown>) => jobs.push(job),
       },
       world: {
-        afterEvents: { playerPlaceBlock: on('place'), worldLoad: on('load') },
+        afterEvents: { playerPlaceBlock: on('place'), playerInteractWithEntity: on('tap'), playerLeave: on('leave'), worldLoad: on('load') },
         getAllPlayers: () => players,
         getDimension: () => dimension,
         getDynamicProperty: (key: string) => saved[key],
@@ -382,32 +390,92 @@ describe('the script of the building plans', () => {
     handlers.load!({});
     expect(saved['bsm_plans:previews']).toBe('[]');
     const [alice, bob] = players;
-    const block = { x: 10, y: 63, z: 10 };
     const previews = () => JSON.parse(saved['bsm_plans:previews']!);
+    const useIt = async (source: Player) => {
+      use({ source });
+      await run();
+    };
+    const tap = async (player: Player, ...how: Answer[]) => {
+      answers.push(...how);
+      handlers.tap!({ player, target: signs()[0] });
+      await run();
+      await run();
+      expect(answers).toEqual([]);
+    };
 
-    // Only for Alice, on top of the block.
-    answers.push((form) => {
-      form.set('Everyone sees it', false);
-      form.press('Step (2 x 2 x 1)');
-    });
-    use({ source: alice, block, blockFace: 'Up' });
-    await run();
-    expect(previews()).toMatchObject([{ plan: 3, x: 10, y: 64, z: 10, yaw: 0, shared: false, by: 'a' }]);
+    // Stage 1 and 2: the preview goes where Alice looks, and is not saved yet.
+    alice.looksAt = { x: 20, y: 63, z: 30 };
+    answers.push((form) => form.press('Step (2 x 2 x 1)'));
+    await useIt(alice);
+    expect(previews()).toEqual([]);
+    expect(signs()).toEqual([]);
     expect(sections()).toHaveLength(1);
-    expect(sections()[0]).toMatchObject({ location: { x: 18, y: 64, z: 18 }, props: { model: 1, texture: 1, yaw: 0, from: 0, to: 16 } });
-    expect(sections()[0]!.props.shown).toBeUndefined();
-    expect(alice.sees.has(sections()[0]!)).toBe(true);
-    expect(bob.sees.size).toBe(0);
-    // Bob does not even get it in the menu: he can only put up one of his own.
-    use({ source: bob, block, blockFace: 'Up' });
+    const [ghost] = sections();
+    expect(ghost).toMatchObject({ location: { x: 28, y: 64, z: 38 }, props: { model: 1, texture: 1, yaw: 0, from: 0, to: 16 } });
+    alice.looksAt = { x: 10, y: 63, z: 10 };
     await run();
-    expect(forms.at(-1)).toContain('Which plan');
+    // Moved, not made again. Only Alice sees it.
+    expect(sections()).toEqual([ghost]);
+    expect(ghost).toMatchObject({ location: { x: 18, y: 64, z: 18 } });
+    expect(ghost!.props.shown).toBeUndefined();
+    expect(alice.sees.has(ghost!)).toBe(true);
+    expect(bob.sees.size).toBe(0);
+    // Each time she sneaks, it turns once. The near edge stays where she looks.
+    alice.isSneaking = true;
+    await run();
+    expect(ghost!.props.yaw).toBe(90);
+    expect(ghost!.location).toEqual({ x: 3, y: 64, z: 18 });
+    for (let i = 0; i < 3; i++) {
+      alice.isSneaking = false;
+      await run();
+      alice.isSneaking = true;
+      await run();
+    }
+    alice.isSneaking = false;
+    expect(ghost!.props.yaw).toBe(0);
+    // With something else in the hand, it stays.
+    alice.selectedSlotIndex = 1;
+    alice.looksAt = { x: 50, y: 63, z: 50 };
+    await run();
+    expect(ghost!.location).toEqual({ x: 18, y: 64, z: 18 });
+    expect(bars.at(-1)).toContain('Take the Building Plan');
+    alice.selectedSlotIndex = 0;
+    alice.looksAt = { x: 10, y: 63, z: 10 };
+
+    // Small steps, all the way around and back, then placed. The menu stops it from following.
+    answers.push((form) => {
+      form.set('Blocks per step', 5);
+      form.press('Forward');
+      expect(ghost!.location).toEqual({ x: 18, y: 64, z: 23 });
+      form.press('Left');
+      expect(ghost!.location).toEqual({ x: 23, y: 64, z: 23 });
+      form.press('Right');
+      form.press('Back');
+      for (let i = 0; i < 4; i++) form.press('Turn');
+      expect(ghost!.location).toEqual({ x: 18, y: 64, z: 18 });
+      form.press('Place it here');
+    });
+    await useIt(alice);
+    expect(previews()).toMatchObject([{ plan: 3, x: 10, y: 64, z: 10, yaw: 0, shared: false, by: 'a', sign: { x: 10, z: 9, yaw: 0 } }]);
+    expect(signs()).toHaveLength(1);
+    expect(alice.sees.has(signs()[0]!)).toBe(true);
+    expect(bob.sees.size).toBe(0);
+    // The sign of a private preview does nothing for Bob, and it is not in his menu.
+    const before = forms.length;
+    await tap(bob);
+    expect(forms).toHaveLength(before);
+    await useIt(bob);
+    expect(forms.at(-1)).toContain('What do you want to build?');
+    expect(forms.at(-1)).not.toContain('Placed');
 
     // Right, turned the wrong way, and wrong.
     put(10, 64, 10, 'stone');
     put(11, 64, 10, 'oak_stairs', { weirdo_direction: 1, upside_down_bit: false, 'minecraft:corner': 'inner_left' });
     await run();
     expect(marks()).toMatchObject([{ location: { x: 11.5, y: 64, z: 10.5 }, props: { kind: 1 } }]);
+    expect(signs()[0]!.props.progress).toBe(50);
+    await run();
+    expect(bars.at(-1)).toMatch(/^Step .*50%$/);
     put(11, 64, 10, 'dirt');
     handlers.place!({ player: alice, block: blockAt({ x: 11, y: 64, z: 10 }) });
     expect(marks()).toMatchObject([{ props: { kind: 0 } }]);
@@ -417,29 +485,34 @@ describe('the script of the building plans', () => {
     put(10, 65, 10, 'dirt');
     await run();
     expect(marks()).toEqual([]);
-    answers.push(step, (form) => form.set('Mark near me', 2));
-    use({ source: alice, block, blockFace: 'Up' });
-    await run();
-    await run();
+    expect(signs()[0]!.props.progress).toBe(100);
+    await tap(alice, (form) => form.set('Mark near me', 2));
     expect(marks()).toMatchObject([{ location: { x: 10.5, y: 65, z: 10.5 }, props: { kind: 2 } }]);
     blocks.delete('10,65,10');
 
-    // The materials: everything is built.
-    answers.push(step, (form) => form.press('Materials'), (form) => form.press('Back'));
-    use({ source: alice, block, blockFace: 'Up' });
-    await run();
-    await run();
+    // The materials: everything is built. Back leads to the menu of the sign.
+    await tap(alice, (form) => form.press('Materials'), (form) => form.press('Back'), () => undefined);
     expect(forms.some((f) => f.includes('100% built (2 of 2 blocks)') && f.includes('Stone: all 1 are built'))).toBe(true);
-    expect(answers).toEqual([]);
-    expect(forms.at(-1)).toContain('Turn by 90 degrees');
+    expect(forms.at(-1)).toContain('100% built (2 of 2 blocks)');
 
-    // A quarter turn: what was in the east is in the south, and looks there.
-    answers.push(step, (form) => form.press('Turn'));
-    use({ source: alice, block, blockFace: 'Up' });
+    // Another place: until it is placed, the old one is what is saved. Turned, stairs have to look elsewhere.
+    await tap(alice, (form) => form.press('Find another place'));
+    expect(signs()).toEqual([]);
+    alice.isSneaking = true;
     await run();
-    expect(previews()[0].yaw).toBe(90);
-    expect(sections()).toHaveLength(1);
-    expect(sections()[0]).toMatchObject({ location: { x: 3, y: 64, z: 18 }, props: { yaw: 90 } });
+    alice.isSneaking = false;
+    expect(previews()[0]).toMatchObject({ x: 10, z: 10, yaw: 0 });
+    answers.push((form) => form.press('Cancel'));
+    await useIt(alice);
+    expect(sections()[0]!.props.yaw).toBe(0);
+    expect(signs()).toHaveLength(1);
+    await tap(alice, (form) => form.press('Find another place'));
+    alice.isSneaking = true;
+    await run();
+    alice.isSneaking = false;
+    answers.push((form) => form.press('Place it here'));
+    await useIt(alice);
+    expect(previews()[0]).toMatchObject({ x: 10, y: 64, z: 10, yaw: 90 });
     put(10, 64, 11, 'oak_stairs', { weirdo_direction: 0, upside_down_bit: false });
     await run();
     expect(marks()).toMatchObject([{ location: { x: 10.5, y: 64, z: 11.5 }, props: { kind: 1 } }]);
@@ -448,48 +521,47 @@ describe('the script of the building plans', () => {
     expect(marks()).toEqual([]);
 
     // For everyone, and only the second layer.
-    answers.push(step, (form) => {
+    await tap(alice, (form) => {
       form.set('Everyone sees it', true);
-      form.set('Show', 1);
-      form.press('Up');
-      form.press('Up');
+      form.set('Layers', 1);
+      form.press('Layer up');
+      form.press('Layer up');
     });
-    use({ source: alice, block, blockFace: 'Up' });
-    await run();
     expect(previews()[0]).toMatchObject({ shared: true, mode: 1, layer: 1 });
     expect(sections()[0]).toMatchObject({ props: { shown: true, from: 1, to: 1 } });
+    // Hidden: only the sign stays.
+    await tap(alice, (form) => form.set('Show the preview', false));
+    expect(sections()).toEqual([]);
+    expect(signs()).toHaveLength(1);
+    await tap(alice, (form) => form.set('Show the preview', true));
+    expect(sections()).toHaveLength(1);
 
-    // Moved: forward is south, where Alice looks. Then back again.
-    answers.push(step, (form) => {
-      form.set('Blocks per step', 5);
-      form.press('Forward');
-      expect(previews()[0]).toMatchObject({ x: 10, y: 64, z: 15 });
-      expect(form.text()).toContain('Starts at 10, 64, 15');
-      form.press('Left');
-      expect(previews()[0]).toMatchObject({ x: 15, z: 15 });
-      form.press('Right');
-      form.press('Back');
-    });
-    use({ source: alice, block, blockFace: 'Up' });
-    await run();
-    expect(answers).toEqual([]);
-    expect(previews()[0]).toMatchObject({ x: 10, y: 64, z: 10 });
-
-    // Nobody near: nothing is there. Then it comes back, and is removed for good.
+    // Nobody near: nothing is there. Then it comes back.
     for (const player of players) player.location.x = 500;
     await run();
     expect(entities).toEqual([]);
     for (const player of players) player.location.x = 10;
     await run();
     expect(sections()).toHaveLength(1);
-    // Bob may not make it private.
-    answers.push(step, (form) => {
+
+    // Who leaves while moving it leaves it where it was. A new one is gone then.
+    await tap(bob, (form) => form.press('Find another place'));
+    bob.looksAt = { x: 40, y: 63, z: 40 };
+    await run();
+    handlers.leave!({ playerId: 'b' });
+    expect(sections()[0]).toMatchObject({ location: { x: 3, y: 64, z: 18 } });
+    answers.push((form) => form.press('Step'));
+    await useIt(bob);
+    expect(sections()).toHaveLength(2);
+    handlers.leave!({ playerId: 'b' });
+    expect(sections()).toHaveLength(1);
+    expect(previews()).toHaveLength(1);
+
+    // Bob may not make it private, but remove it.
+    await tap(bob, (form) => {
       expect(() => form.set('Everyone sees it', false)).toThrow();
       form.press('Remove');
     });
-    use({ source: bob, block, blockFace: 'Up' });
-    await run();
-    await run();
     expect(entities).toEqual([]);
     expect(previews()).toEqual([]);
   });
