@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { GAME_MODES, type GameMode } from './worlds';
 
 /** Experiments of Minecraft 1.26.71, by their names in level.dat. A world can have others too: they are kept and shown. */
 export const EXPERIMENTS = [
@@ -52,6 +53,7 @@ export const DIFFICULTIES = ['peaceful', 'easy', 'normal', 'hard'] as const;
 export const worldOptionsSchema = z.object({
   experiments: z.record(z.string().max(100), z.boolean()).optional(),
   rules: z.record(z.string().max(100), z.union([z.boolean(), z.number().int().min(0).max(2147483647)])).optional(),
+  gameMode: z.enum(GAME_MODES).optional(),
   hardcore: z.boolean().optional(),
   spawn: spawnSchema.optional(),
   difficulty: z.enum(DIFFICULTIES).optional(),
@@ -66,6 +68,10 @@ export interface WorldOptionsDto {
   /** null: never set for this world. It then keeps what server.properties has when the server switches to it. */
   difficulty: string | null;
   cheats: boolean | null;
+  /** The world's own; null: one this app does not know. */
+  gameMode: GameMode | null;
+  /** The settings force this one for whatever world the server uses; null: they don't. */
+  forcedGameMode: GameMode | null;
   hardcore: boolean;
   spawn: z.infer<typeof spawnSchema>;
   seed: string | null;

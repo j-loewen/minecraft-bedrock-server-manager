@@ -3,7 +3,7 @@ import { Link, Navigate, useBlocker, useNavigate, useParams, useSearch } from '@
 import { ActionIcon, Alert, Anchor, Badge, Button, Card, Group, Loader, NumberInput, SegmentedControl, SimpleGrid, Stack, Switch, Tabs, Text, TextInput, Title, Tooltip } from '@mantine/core';
 import { IconArrowLeft, IconCopy, IconMap2 } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
-import { CHEAT_RULES, DIFFICULTIES, type ServerStatus, type WorldOptionsDto, type WorldOptionsInput } from '@bedrock/shared';
+import { CHEAT_RULES, DIFFICULTIES, GAME_MODES, type ServerStatus, type WorldOptionsDto, type WorldOptionsInput } from '@bedrock/shared';
 import { errorMessage } from '../api';
 import { useCan } from '../auth';
 import { Rules } from '../components/QuickActions';
@@ -52,6 +52,7 @@ interface Edits {
   experiments: Record<string, boolean>;
   rules: Record<string, boolean | number>;
   spawn: Partial<Record<'x' | 'y' | 'z', string | number>>;
+  gameMode?: WorldOptionsInput['gameMode'];
   hardcore?: boolean;
   difficulty?: WorldOptionsInput['difficulty'];
   cheats?: boolean;
@@ -74,6 +75,7 @@ function Form({ world, server, options }: { world: string; server: ServerStatus 
   const moved = spawn.x !== options.spawn.x || spawn.y !== (options.spawn.y ?? '') || spawn.z !== options.spawn.z;
   const isNumber = (value: string | number) => typeof value === 'number';
   const invalid = moved && !(isNumber(spawn.x) && isNumber(spawn.z) && (spawn.y === '' || isNumber(spawn.y)));
+  const gameMode = edits.gameMode ?? options.gameMode;
   const hardcore = edits.hardcore ?? options.hardcore;
   const difficulty = edits.difficulty ?? options.difficulty;
   const cheats = edits.cheats ?? options.cheats;
@@ -85,21 +87,23 @@ function Form({ world, server, options }: { world: string; server: ServerStatus 
   if (experiments.length) changes.experiments = Object.fromEntries(experiments.map((e) => [e.id, !e.on]));
   if (rules.length) changes.rules = Object.fromEntries(rules);
   if (moved) changes.spawn = { x: Number(spawn.x), y: spawn.y === '' ? null : Number(spawn.y), z: Number(spawn.z) };
+  if (edits.gameMode && gameMode !== options.gameMode) changes.gameMode = edits.gameMode;
   if (hardcore !== options.hardcore) changes.hardcore = hardcore;
   if (edits.difficulty && difficulty !== options.difficulty) changes.difficulty = edits.difficulty;
   if (cheats !== null && cheats !== options.cheats) changes.cheats = cheats;
 
-  const general = (['spawn', 'hardcore', 'difficulty'] as const).filter((key) => changes[key] !== undefined).length;
+  const general = (['gameMode', 'spawn', 'hardcore', 'difficulty'] as const).filter((key) => changes[key] !== undefined).length;
   const cheatRules = rules.filter(([rule]) => CHEAT_RULES.has(rule)).length;
   const cheatEdits = cheatRules + (changes.cheats === undefined ? 0 : 1);
   const counts: Record<WorldTab, number> = { general, rules: rules.length - cheatRules, cheats: cheatEdits, addons: 0, features: 0, experiments: experiments.length };
   const count = Object.values(counts).reduce((sum, n) => sum + n, 0);
   /** These are in level.dat, which can't be changed under a running server. The others apply at once. */
-  const inFile = Boolean(changes.experiments || changes.spawn || changes.hardcore !== undefined || (changes.rules && !options.inUse));
+  const inFile = Boolean(changes.experiments || changes.spawn || changes.gameMode || changes.hardcore !== undefined || (changes.rules && !options.inUse));
 
   useBlocker({ shouldBlockFn: ({ current, next }) => count > 0 && current.pathname !== next.pathname && !window.confirm(t('settings.leave')), enableBeforeUnload: () => count > 0 });
 
   const submit = () => {
+    if (changes.gameMode === 'creative' && !ask(t('options.confirmCreative'))) return;
     if (changes.cheats && !ask(t('quick.confirmCheats'))) return;
     if (inFile && options.inUse && !ask(t('options.confirm', { name: world }), restartNote(server))) return;
     save.mutate({ world, ...changes }, { onSuccess: () => { setEdits(NO_EDITS); notifyOk(t('options.saved', { name: world })); } });
@@ -135,6 +139,17 @@ function Form({ world, server, options }: { world: string; server: ServerStatus 
             <Stack gap="lg">
               {options.version && <Text size="sm" c="dimmed">{t('options.version', { version: options.version })}</Text>}
               {options.seed && <Seed seed={options.seed} spawn={options.spawn} />}
+              <div>
+                <Text size="sm" fw={500}>{t('options.gameMode')}</Text>
+                <Text size="xs" c="dimmed" mb={4}>{t('options.gameModeHint')}</Text>
+                <SegmentedControl
+                  aria-label={t('options.gameMode')}
+                  data={GAME_MODES.map((mode) => ({ value: mode, label: t(`worlds.modes.${mode}`) }))}
+                  value={gameMode ?? ''}
+                  onChange={(value) => edit({ gameMode: value as Edits['gameMode'] })}
+                />
+                {options.forcedGameMode && <Text size="xs" c="orange" mt={4}>{t('options.gameModeForced', { mode: t(`worlds.modes.${options.forcedGameMode}`) })}</Text>}
+              </div>
               <div>
                 <Text size="sm" fw={500} mb={4}>{t('quick.difficulty')}</Text>
                 <SegmentedControl aria-label={t('quick.difficulty')} data={[...DIFFICULTIES]} value={difficulty ?? ''} onChange={(value) => edit({ difficulty: value as Edits['difficulty'] })} />

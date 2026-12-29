@@ -147,14 +147,17 @@ export class WorldService {
     return { worlds, backups: this.backups(), settings: this.settings(), busy: this.running > 0, free: bavail * bsize };
   }
 
+  /** Otherwise the server keeps to the mode in the world's level.dat. */
+  private forcedGameMode() {
+    const props = this.bedrock.properties();
+    return props.get('force-gamemode') === 'true' ? GAME_MODES.find((mode) => mode === props.get('gamemode')) : undefined;
+  }
+
   private summary(world: string): Pick<WorldDto, 'gameMode' | 'difficulty' | 'noAchievements'> {
     const { difficulty = null, 'allow-cheats': cheats } = this.bedrock.worldSettings(world);
     try {
       const level = summarizeLevel(readLevel(this.dirOf(world)));
-      const props = this.bedrock.properties();
-      // Otherwise the server keeps to the mode the world was made with.
-      const forced = world === this.bedrock.activeWorld() && props.get('force-gamemode') === 'true' ? GAME_MODES.find((mode) => mode === props.get('gamemode')) : undefined;
-      const gameMode = forced ?? level.gameMode;
+      const gameMode = (world === this.bedrock.activeWorld() ? this.forcedGameMode() : undefined) ?? level.gameMode;
       const reasons: Record<NoAchievements, boolean> = { locked: level.locked, creative: gameMode === 'creative', cheats: cheats === 'true', experiments: level.experiments };
       return { gameMode, difficulty, noAchievements: NO_ACHIEVEMENTS.filter((reason) => reasons[reason]) };
     } catch {
@@ -322,7 +325,7 @@ export class WorldService {
     const inUse = this.bedrock.openWorld() === world;
     const described = describeLevel(readLevel(this.dirOf(world)));
     const { difficulty = null, 'allow-cheats': cheats } = this.bedrock.worldSettings(world);
-    return { ...described, inUse, rules: inUse ? await this.openRules() : described.rules, difficulty, cheats: cheats === undefined ? null : cheats === 'true' };
+    return { ...described, inUse, rules: inUse ? await this.openRules() : described.rules, difficulty, cheats: cheats === undefined ? null : cheats === 'true', forcedGameMode: this.forcedGameMode() ?? null };
   }
 
   /** The server keeps newer values than the file. */

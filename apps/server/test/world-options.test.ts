@@ -50,6 +50,18 @@ describe('options in level.dat', () => {
     expect((await list()).backups).toHaveLength(1);
   });
 
+  it('have the game mode, unless the settings force one', async () => {
+    expect(await get()).toMatchObject({ gameMode: 'survival', forcedGameMode: null });
+    await admin.post(`${world(ACTIVE)}/duplicate`, { name: 'Copy' });
+    for (const [gameMode, value] of [['creative', 1], ['adventure', 2], ['spectator', 6], ['survival', 0]] as const) {
+      expect((await admin.patch(url('Copy'), { gameMode })).json()).toMatchObject({ gameMode });
+      expect(parseLevel(fs.readFileSync(inWorld('Copy'))).root.entries.get('GameType')).toEqual({ type: 'int', value });
+    }
+    expect((await admin.patch(url('Copy'), { gameMode: 'default' })).statusCode).toBe(400);
+    await admin.patch('/api/settings', { changes: { gamemode: 'adventure', 'force-gamemode': 'true' } });
+    expect(await get('Copy')).toMatchObject({ gameMode: 'survival', forcedGameMode: 'adventure' });
+  });
+
   it('keep everything else as it was', async () => {
     await admin.post(`${world(ACTIVE)}/duplicate`, { name: 'Copy' });
     const before = fs.readFileSync(inWorld('Copy'));

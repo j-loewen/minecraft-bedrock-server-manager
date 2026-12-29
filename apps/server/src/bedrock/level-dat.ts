@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { EXPERIMENTS, GAME_RULES, type GameMode, type WorldOptionsDto, type WorldOptionsInput } from '@bedrock/shared';
+import { EXPERIMENTS, GAME_MODES, GAME_RULES, type GameMode, type WorldOptionsDto, type WorldOptionsInput } from '@bedrock/shared';
 import { badRequest, conflict } from '../lib/errors';
 import { readNbt, writeNbt, type Compound } from '../lib/nbt';
 
@@ -51,7 +51,7 @@ const experimentsOf = ({ root }: Level): Compound | undefined => {
 
 export const experimentOn = (level: Level, id: string) => Boolean(number(experimentsOf(level), id));
 
-export function describeLevel(level: Level): Omit<WorldOptionsDto, 'inUse' | 'difficulty' | 'cheats'> {
+export function describeLevel(level: Level): Omit<WorldOptionsDto, 'inUse' | 'difficulty' | 'cheats' | 'forcedGameMode'> {
   const { root } = level;
   const inFile = [...(experimentsOf(level)?.entries.keys() ?? [])].filter((id) => !FLAGS.has(id));
   const seed = root.entries.get('RandomSeed');
@@ -64,6 +64,7 @@ export function describeLevel(level: Level): Omit<WorldOptionsDto, 'inUse' | 'di
   return {
     experiments: [...new Set([...EXPERIMENTS, ...inFile])].map((id) => ({ id, on: experimentOn(level, id) })),
     rules: Object.fromEntries(rules),
+    gameMode: gameModeOf(level),
     hardcore: Boolean(number(root, 'IsHardcore')),
     spawn: { x: number(root, 'SpawnX') ?? 0, y: y === null || y === NO_HEIGHT ? null : y, z: number(root, 'SpawnZ') ?? 0 },
     // As text: seeds are larger than JavaScript's exact numbers.
@@ -72,15 +73,16 @@ export function describeLevel(level: Level): Omit<WorldOptionsDto, 'inUse' | 'di
   };
 }
 
-/** GameType → game mode. */
-const MODES: Record<number, GameMode> = { 0: 'survival', 1: 'creative', 2: 'adventure', 6: 'spectator' };
+/** Game modes as GameType has them. */
+const MODES: Record<GameMode, number> = { survival: 0, creative: 1, adventure: 2, spectator: 6 };
+const gameModeOf = ({ root }: Level): GameMode | null => GAME_MODES.find((mode) => MODES[mode] === number(root, 'GameType')) ?? null;
 
 /** What the list of worlds shows. */
 export function summarizeLevel(level: Level): { gameMode: GameMode | null; locked: boolean; experiments: boolean } {
   const { root } = level;
   const ids = [...(experimentsOf(level)?.entries.keys() ?? [])].filter((id) => !FLAGS.has(id));
   return {
-    gameMode: MODES[number(root, 'GameType') ?? -1] ?? null,
+    gameMode: gameModeOf(level),
     // Minecraft sets it whenever achievements are gone for good, not only for creative.
     locked: Boolean(number(root, 'hasBeenLoadedInCreative')),
     experiments: experimentOn(level, 'experiments_ever_used') || ids.some((id) => experimentOn(level, id)),
@@ -88,7 +90,7 @@ export function summarizeLevel(level: Level): { gameMode: GameMode | null; locke
 }
 
 /** Makes the changes and returns them as text; an empty list means that nothing is different. */
-export function changeLevel(level: Level, { experiments = {}, rules = {}, hardcore, spawn }: WorldOptionsInput): string[] {
+export function changeLevel(level: Level, { experiments = {}, rules = {}, gameMode, hardcore, spawn }: WorldOptionsInput): string[] {
   const { root } = level;
   const changes: string[] = [];
   const set = (compound: Compound, key: string, type: 'byte' | 'int', value: number) => {
@@ -116,6 +118,7 @@ export function changeLevel(level: Level, { experiments = {}, rules = {}, hardco
     if (!(GAME_RULES as readonly string[]).includes(rule) || tag?.type !== type) throw badRequest(`Unknown game rule ${rule}`);
     set(root, rule, type, Number(value));
   }
+  if (gameMode) set(root, 'GameType', 'int', MODES[gameMode]);
   if (hardcore !== undefined) set(root, 'IsHardcore', 'byte', hardcore ? 1 : 0);
   if (spawn) {
     set(root, 'SpawnX', 'int', spawn.x);
