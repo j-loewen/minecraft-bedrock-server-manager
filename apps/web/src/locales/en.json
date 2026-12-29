@@ -701,6 +701,18 @@
     "rules": "Game rules",
     "rulesHint": "They belong to the world in use.",
     "noRules": "The server didn't tell its game rules. The command gamerule in the console shows them.",
+    "groups": {
+      "world": "Time, weather and world",
+      "players": "Players",
+      "damage": "Damage",
+      "mobs": "Mobs",
+      "drops": "Drops",
+      "explosions": "Explosions and projectiles",
+      "recipes": "Recipes",
+      "display": "Display and messages",
+      "commands": "Commands",
+      "other": "Other"
+    },
     "names": {
       "commandblockoutput": "Show output of command blocks",
       "commandblocksenabled": "Command blocks work",
@@ -749,12 +761,13 @@
     "tabs": {
       "general": "General",
       "rules": "Game rules",
+      "cheats": "Cheats",
       "addons": "Add-ons",
       "features": "Features",
       "experiments": "Experiments"
     },
     "cheats": "Cheats",
-    "cheatsHint": "Commands such as time and weather need them. A world that had cheats on no longer gives achievements.",
+    "cheatsHint": "The rules below and commands such as time and weather can only be changed or used with cheats on. A world that had cheats on no longer gives achievements.",
     "notSet": "Not set for this world: it keeps what the server has when you switch to it.",
     "seed": "Seed",
     "copySeed": "Copy the seed",

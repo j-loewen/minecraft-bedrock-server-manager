@@ -18,6 +18,26 @@ export const GAME_RULES = [
   'spawnradius', 'tntexplodes', 'tntexplosiondropdecay',
 ] as const;
 
+/** How game rules are grouped and sorted in the UI. Also has rules only a running server tells; rules missing here are shown last. */
+export const RULE_GROUPS = {
+  world: ['dodaylightcycle', 'doweathercycle', 'playerssleepingpercentage', 'dofiretick', 'randomtickspeed'],
+  players: ['pvp', 'keepinventory', 'naturalregeneration', 'doimmediaterespawn', 'spawnradius'],
+  damage: ['falldamage', 'firedamage', 'drowningdamage', 'freezedamage'],
+  mobs: ['domobspawning', 'doinsomnia', 'mobgriefing'],
+  drops: ['domobloot', 'doentitydrops', 'dotiledrops'],
+  explosions: ['tntexplodes', 'tntexplosiondropdecay', 'respawnblocksexplode', 'projectilescanbreakblocks'],
+  recipes: ['recipesunlock', 'dolimitedcrafting', 'showrecipemessages'],
+  display: ['showcoordinates', 'showdaysplayed', 'locatorbar', 'playerwaypoints', 'showdeathmessages', 'showtags', 'showbordereffect'],
+  commands: ['commandblocksenabled', 'commandblockoutput', 'sendcommandfeedback', 'functioncommandlimit', 'maxcommandchainlength'],
+} as const;
+
+/** Rules Minecraft only lets change with cheats on ("Cheats only" in https://minecraft.wiki/w/Game_rule, Bedrock Edition). */
+export const CHEAT_RULES: ReadonlySet<string> = new Set([
+  'dodaylightcycle', 'doweathercycle', 'randomtickspeed', 'keepinventory', 'falldamage', 'firedamage', 'drowningdamage', 'freezedamage',
+  'domobspawning', 'doinsomnia', 'mobgriefing', 'doentitydrops', 'dolimitedcrafting', 'showbordereffect',
+  'commandblocksenabled', 'commandblockoutput', 'sendcommandfeedback', 'functioncommandlimit', 'maxcommandchainlength',
+]);
+
 const coordinate = z.number().int().min(-30_000_000).max(30_000_000);
 const spawnSchema = z.object({
   x: coordinate,

@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Alert, Button, Drawer, Group, Loader, NumberInput, SegmentedControl, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { IconSend } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
-import { DIFFICULTIES } from '@bedrock/shared';
+import { DIFFICULTIES, RULE_GROUPS } from '@bedrock/shared';
 import { errorMessage } from '../api';
 import { useCan } from '../auth';
 import { useCommand, useQuickActions, useSaveSettings, useSettings } from '../data';
@@ -10,6 +10,7 @@ import { ask } from './RestartNotice';
 
 const TIMES = ['day', 'noon', 'night', 'midnight'] as const;
 const WEATHERS = ['clear', 'rain', 'thunder'] as const;
+const RULE_GROUP_IDS = Object.keys(RULE_GROUPS) as (keyof typeof RULE_GROUPS)[];
 
 /** Common commands as buttons, next to the log that shows what the server answers. */
 export function QuickActions({ opened, onClose }: { opened: boolean; onClose: () => void }) {
@@ -86,24 +87,33 @@ function Actions() {
   );
 }
 
-/** Game rules as switches and numbers. Values are text, as the server's commands have them. */
+/** Game rules as switches and numbers, in groups. Values are text, as the server's commands have them. */
 export function Rules({ rules, busy, onChange }: { rules: Record<string, string>; busy: boolean; onChange: (rule: string, value: string) => void }) {
   const { t, i18n } = useTranslation();
-  const list = Object.entries(rules)
+  const known = new Set<string>(Object.values(RULE_GROUPS).flat());
+  const groups: [keyof typeof RULE_GROUPS | 'other', string[]][] = [
+    ...RULE_GROUP_IDS.map((id): [typeof id, string[]] => [id, RULE_GROUPS[id].filter((rule) => Object.hasOwn(rules, rule))]),
     // Newer servers may have rules this app does not know: shown with the server's name.
-    .map(([rule, value]) => ({ rule, value, name: i18n.exists(`quick.names.${rule}`) ? t(`quick.names.${rule}` as 'quick.names.pvp') : rule }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    ['other', Object.keys(rules).filter((rule) => !known.has(rule)).sort()],
+  ];
   return (
-    <Stack gap="xs">
-      {list.map(({ rule, value, name }) =>
-        value === 'true' || value === 'false' ? (
-          <Switch key={rule} size="sm" label={name} title={rule} checked={value === 'true'} disabled={busy} onChange={(e) => onChange(rule, String(e.currentTarget.checked))} />
-        ) : /^-?\d+$/.test(value) ? (
-          <RuleNumber key={`${rule}=${value}`} name={name} rule={rule} value={Number(value)} busy={busy} onChange={(next) => onChange(rule, String(next))} />
-        ) : (
-          <Text key={rule} size="sm" title={rule}>{name}: {value}</Text>
-        ),
-      )}
+    <Stack gap="lg">
+      {groups.filter(([, list]) => list.length > 0).map(([id, list]) => (
+        <Stack key={id} gap="xs" role="group" aria-label={t(`quick.groups.${id}`)}>
+          <Text size="sm" fw={600}>{t(`quick.groups.${id}`)}</Text>
+          {list.map((rule) => {
+            const value = rules[rule]!;
+            const name = i18n.exists(`quick.names.${rule}`) ? t(`quick.names.${rule}` as 'quick.names.pvp') : rule;
+            return value === 'true' || value === 'false' ? (
+              <Switch key={rule} size="sm" label={name} title={rule} checked={value === 'true'} disabled={busy} onChange={(e) => onChange(rule, String(e.currentTarget.checked))} />
+            ) : /^-?\d+$/.test(value) ? (
+              <RuleNumber key={`${rule}=${value}`} name={name} rule={rule} value={Number(value)} busy={busy} onChange={(next) => onChange(rule, String(next))} />
+            ) : (
+              <Text key={rule} size="sm" title={rule}>{name}: {value}</Text>
+            );
+          })}
+        </Stack>
+      ))}
     </Stack>
   );
 }

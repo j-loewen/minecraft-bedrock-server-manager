@@ -3,7 +3,7 @@ import { Link, Navigate, useBlocker, useNavigate, useParams, useSearch } from '@
 import { ActionIcon, Alert, Anchor, Badge, Button, Card, Group, Loader, NumberInput, SegmentedControl, SimpleGrid, Stack, Switch, Tabs, Text, TextInput, Title, Tooltip } from '@mantine/core';
 import { IconArrowLeft, IconCopy, IconMap2 } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
-import { DIFFICULTIES, type ServerStatus, type WorldOptionsDto, type WorldOptionsInput } from '@bedrock/shared';
+import { CHEAT_RULES, DIFFICULTIES, type ServerStatus, type WorldOptionsDto, type WorldOptionsInput } from '@bedrock/shared';
 import { errorMessage } from '../api';
 import { useCan } from '../auth';
 import { Rules } from '../components/QuickActions';
@@ -19,7 +19,7 @@ import { notifyError, notifyOk } from '../lib/notify';
 const seedMapUrl = (seed: string, { x, z }: WorldOptionsDto['spawn']) =>
   `https://wkd.gg/minecraft/world-explorer/?${new URLSearchParams({ seed, edition: 'bedrock', latest: 'release', x: String(x), z: String(z) })}`;
 
-export const WORLD_TABS = ['general', 'rules', 'addons', 'features', 'experiments'] as const;
+export const WORLD_TABS = ['general', 'rules', 'cheats', 'addons', 'features', 'experiments'] as const;
 export type WorldTab = (typeof WORLD_TABS)[number];
 
 /** The options of one world, whether the server uses it or not. */
@@ -70,7 +70,6 @@ function Form({ world, server, options }: { world: string; server: ServerStatus 
 
   // Only what is different is sent: the rest may have changed meanwhile.
   const experiments = options.experiments.filter((e) => (edits.experiments[e.id] ?? e.on) !== e.on);
-  const rules = Object.entries(edits.rules).filter(([rule, value]) => options.rules?.[rule] !== value);
   const spawn = { x: options.spawn.x, y: options.spawn.y ?? '', z: options.spawn.z, ...edits.spawn };
   const moved = spawn.x !== options.spawn.x || spawn.y !== (options.spawn.y ?? '') || spawn.z !== options.spawn.z;
   const isNumber = (value: string | number) => typeof value === 'number';
@@ -78,6 +77,9 @@ function Form({ world, server, options }: { world: string; server: ServerStatus 
   const hardcore = edits.hardcore ?? options.hardcore;
   const difficulty = edits.difficulty ?? options.difficulty;
   const cheats = edits.cheats ?? options.cheats;
+  // Edits of rules that need cheats don't count while cheats are off.
+  const editedRules = Object.entries(edits.rules).filter(([rule]) => cheats === true || !CHEAT_RULES.has(rule));
+  const rules = editedRules.filter(([rule, value]) => options.rules?.[rule] !== value);
 
   const changes: WorldOptionsInput = {};
   if (experiments.length) changes.experiments = Object.fromEntries(experiments.map((e) => [e.id, !e.on]));
@@ -87,9 +89,11 @@ function Form({ world, server, options }: { world: string; server: ServerStatus 
   if (edits.difficulty && difficulty !== options.difficulty) changes.difficulty = edits.difficulty;
   if (cheats !== null && cheats !== options.cheats) changes.cheats = cheats;
 
-  const general = (['spawn', 'hardcore', 'difficulty', 'cheats'] as const).filter((key) => changes[key] !== undefined).length;
-  const counts: Record<WorldTab, number> = { general, rules: rules.length, addons: 0, features: 0, experiments: experiments.length };
-  const count = general + rules.length + experiments.length;
+  const general = (['spawn', 'hardcore', 'difficulty'] as const).filter((key) => changes[key] !== undefined).length;
+  const cheatRules = rules.filter(([rule]) => CHEAT_RULES.has(rule)).length;
+  const cheatEdits = cheatRules + (changes.cheats === undefined ? 0 : 1);
+  const counts: Record<WorldTab, number> = { general, rules: rules.length - cheatRules, cheats: cheatEdits, addons: 0, features: 0, experiments: experiments.length };
+  const count = Object.values(counts).reduce((sum, n) => sum + n, 0);
   /** These are in level.dat, which can't be changed under a running server. The others apply at once. */
   const inFile = Boolean(changes.experiments || changes.spawn || changes.hardcore !== undefined || (changes.rules && !options.inUse));
 
@@ -100,7 +104,16 @@ function Form({ world, server, options }: { world: string; server: ServerStatus 
     if (inFile && options.inUse && !ask(t('options.confirm', { name: world }), restartNote(server))) return;
     save.mutate({ world, ...changes }, { onSuccess: () => { setEdits(NO_EDITS); notifyOk(t('options.saved', { name: world })); } });
   };
-  const shownRules = options.rules && Object.fromEntries(Object.entries({ ...options.rules, ...edits.rules }).map(([rule, value]) => [rule, String(value)]));
+  const rulesForm = (needCheats: boolean) =>
+    options.rules ? (
+      <Rules
+        rules={Object.fromEntries(Object.entries({ ...options.rules, ...Object.fromEntries(editedRules) }).flatMap(([rule, value]) => (CHEAT_RULES.has(rule) === needCheats ? [[rule, String(value)]] : [])))}
+        busy={save.isPending || (needCheats && cheats !== true)}
+        onChange={(rule, value) => edit({ rules: { ...edits.rules, [rule]: value === 'true' ? true : value === 'false' ? false : Number(value) } })}
+      />
+    ) : (
+      <Text size="sm" c="dimmed">{t('options.noRules')}</Text>
+    );
 
   return (
     <Tabs value={tab} onChange={(next) => setTab(next as WorldTab)}>
@@ -127,17 +140,6 @@ function Form({ world, server, options }: { world: string; server: ServerStatus 
                 <SegmentedControl aria-label={t('quick.difficulty')} data={[...DIFFICULTIES]} value={difficulty ?? ''} onChange={(value) => edit({ difficulty: value as Edits['difficulty'] })} />
                 {difficulty === null && <Text size="xs" c="dimmed" mt={4}>{t('options.notSet')}</Text>}
               </div>
-              <div>
-                <Text size="sm" fw={500}>{t('options.cheats')}</Text>
-                <Text size="xs" c="dimmed" mb={4}>{t('options.cheatsHint')}</Text>
-                <SegmentedControl
-                  aria-label={t('options.cheats')}
-                  data={[{ value: 'false', label: t('settings.off') }, { value: 'true', label: t('settings.on') }]}
-                  value={cheats === null ? '' : String(cheats)}
-                  onChange={(value) => edit({ cheats: value === 'true' })}
-                />
-                {cheats === null && <Text size="xs" c="dimmed" mt={4}>{t('options.notSet')}</Text>}
-              </div>
               <Switch label={t('options.hardcore')} description={t('options.hardcoreHint')} checked={hardcore} onChange={(e) => edit({ hardcore: e.currentTarget.checked })} />
               <div>
                 <Text size="sm" fw={500}>{t('options.spawn')}</Text>
@@ -163,12 +165,25 @@ function Form({ world, server, options }: { world: string; server: ServerStatus 
         </Tabs.Panel>
 
         <Tabs.Panel value="rules">
+          <Card withBorder>{rulesForm(false)}</Card>
+        </Tabs.Panel>
+
+        <Tabs.Panel value="cheats">
           <Card withBorder>
-            {shownRules ? (
-              <Rules rules={shownRules} busy={save.isPending} onChange={(rule, value) => edit({ rules: { ...edits.rules, [rule]: value === 'true' ? true : value === 'false' ? false : Number(value) } })} />
-            ) : (
-              <Text size="sm" c="dimmed">{t('options.noRules')}</Text>
-            )}
+            <Stack gap="lg">
+              <div>
+                <Text size="sm" fw={500}>{t('options.cheats')}</Text>
+                <Text size="xs" c="dimmed" mb={4}>{t('options.cheatsHint')}</Text>
+                <SegmentedControl
+                  aria-label={t('options.cheats')}
+                  data={[{ value: 'false', label: t('settings.off') }, { value: 'true', label: t('settings.on') }]}
+                  value={cheats === null ? '' : String(cheats)}
+                  onChange={(value) => edit({ cheats: value === 'true' })}
+                />
+                {cheats === null && <Text size="xs" c="dimmed" mt={4}>{t('options.notSet')}</Text>}
+              </div>
+              {rulesForm(true)}
+            </Stack>
           </Card>
         </Tabs.Panel>
 

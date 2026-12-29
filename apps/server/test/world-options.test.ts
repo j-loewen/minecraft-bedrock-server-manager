@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import type { WorldOptionsDto, WorldsDto } from '@bedrock/shared';
+import { CHEAT_RULES, GAME_RULES, RULE_GROUPS, type WorldOptionsDto, type WorldsDto } from '@bedrock/shared';
 import { parseLevel, serializeLevel } from '../src/bedrock/level-dat';
 import type { AppConfig } from '../src/config';
 import type { Compound } from '../src/lib/nbt';
@@ -108,6 +108,14 @@ describe('game rules of the world in use', () => {
   });
 });
 
+describe('groups of game rules', () => {
+  it('have every rule once', () => {
+    const grouped: string[] = Object.values(RULE_GROUPS).flat();
+    expect(new Set(grouped).size).toBe(grouped.length);
+    expect([...GAME_RULES, ...CHEAT_RULES].filter((rule) => !grouped.includes(rule))).toEqual([]);
+  });
+});
+
 describe('difficulty and cheats', () => {
   const settings = async (name: string) => {
     const { difficulty, cheats } = (await admin.get(`${world(name)}/options`)).json<WorldOptionsDto>();
@@ -138,6 +146,14 @@ describe('difficulty and cheats', () => {
     await admin.post(`${world(ACTIVE)}/activate`);
     expect(inFile()).toEqual(['hard', 'false']);
     expect(await settings('Creative')).toEqual(['normal', true]);
+  });
+
+  it('are on while rules that need them are changed', async () => {
+    const sent = () => app.bedrock.logLines().map((l) => l.text).filter((text) => /^(changesetting|gamerule) /.test(text));
+    await set(ACTIVE, { cheats: true, rules: { keepinventory: true } });
+    expect(sent()).toEqual(['changesetting allow-cheats true', 'gamerule keepinventory true']);
+    await set(ACTIVE, { cheats: false, rules: { keepinventory: false } });
+    expect(sent().slice(2)).toEqual(['gamerule keepinventory false', 'changesetting allow-cheats false']);
   });
 
   it('do not reach the running world when another one is chosen in the settings', async () => {

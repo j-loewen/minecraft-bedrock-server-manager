@@ -4,6 +4,9 @@ A Minecraft Bedrock Dedicated Server with a web UI, in one Docker container.
 
 > Features: set-up, start/stop, live console with quick actions, settings, players (allowlist, permission levels, kick), worlds and backups, add-ons, own pictures on walls, building plans with a preview in the game, updates, scheduled restarts, activity log, connection check, users with permissions.
 
+> [!NOTE]
+> **Minecraft Bedrock Server Manager is built with AI.** Almost all of its code, tests and documentation were written by an AI coding assistant ([Claude Code](https://claude.com/claude-code)), directed by a human maintainer. Nothing here has been reviewed or audited by an independent professional, including the parts that handle logins, download and run the Minecraft server, and change or delete worlds.
+
 ## Start
 
 On a Linux Docker host (amd64), in this folder:
@@ -57,7 +60,7 @@ Everything is in `./data`: `server/` is the Minecraft server's folder with its w
 
 One server runs one world at a time; the Worlds page switches between any number of them. Worlds are uploaded and downloaded as `.mcworld` files; a `.zip` with a world's folder works too. To move a world from another server, zip its folder in `worlds/`.
 
-**World options** (click a world) are difficulty, cheats, hardcore, the spawn point, game rules and experiments such as Beta APIs. Difficulty and cheats belong to each world: `server.properties` has those of the active one, and they change when you switch worlds. The world in use takes over difficulty, cheats and game rules at once. The other options are in the world's `level.dat`: changing them makes a backup first, and restarts the server if it uses the world.
+**World options** (click a world) are difficulty, cheats, hardcore, the spawn point, game rules and experiments such as Beta APIs. Difficulty and cheats belong to each world: `server.properties` has those of the active one, and they change when you switch worlds. The world in use takes over difficulty, cheats and game rules at once. Game rules that Minecraft only changes with cheats on are on the Cheats tab, below the switch. The other options are in the world's `level.dat`: changing them makes a backup first, and restarts the server if it uses the world.
 
 Backups do not stop the server. By default one is made every day if someone has played, and the last 7 of each world stay. The app also makes a backup before it replaces, restores or deletes a world. All of them are on the same disk as the worlds: copy `data/backups` elsewhere to be safe from a broken disk.
 

@@ -340,9 +340,11 @@ export class WorldService {
       const live = this.bedrock.openWorld() === world && Object.keys(rules).length > 0;
       const commands = live ? await this.bedrock.checkRules(rules) : [];
       const changes = await this.changeFile(world, live ? inFile : { ...inFile, rules });
-      this.bedrock.setRules(commands);
+      // Some rules need cheats: set those while cheats are on.
+      if (cheats === false) this.bedrock.setRules(commands);
       changes.push(...commands.map(([rule, value]) => `${rule}=${value}`));
       const settings = this.bedrock.setWorldSettings(world, { difficulty, 'allow-cheats': cheats === undefined ? undefined : String(cheats) });
+      if (cheats !== false) this.bedrock.setRules(commands);
       if (settings.length) this.live.publish({ kind: 'changed', area: 'settings' });
       return [...changes, ...settings];
     });
