@@ -8,8 +8,13 @@ import { decodePng, decodeTga, type Pixels } from '../../lib/pixels';
 import type { Block } from './blocks';
 
 export type Side = 'north' | 'south' | 'east' | 'west' | 'up' | 'down';
-/** Texture of each side: its path without extension, with "@r" if it lies turned by 90 degrees. '' = none known. */
-export type Sides = Record<Side, string>;
+export type Picture = Side | 'extra';
+/**
+ * Texture of each side: its path without extension, with an "@r" for each time it is turned by 90 degrees. '' = none known.
+ * Some blocks have parts with the texture of another block: `extra`.
+ */
+export type Sides = Record<Side, string> & { extra?: string };
+export const tilesOf = (sides: Sides): string[] => Object.values(sides);
 
 /** Mojang's own examples of resource packs, in the version the texts here were checked with. */
 const SAMPLES = 'https://raw.githubusercontent.com/Mojang/bedrock-samples/v1.26.70.3/resource_pack';
@@ -17,7 +22,7 @@ const SAMPLES = 'https://raw.githubusercontent.com/Mojang/bedrock-samples/v1.26.
 export const TILE = 16;
 
 const HORIZONTAL = ['south', 'west', 'north', 'east'] as const;
-const OPPOSITE: Sides = { north: 'south', south: 'north', east: 'west', west: 'east', up: 'down', down: 'up' };
+const OPPOSITE: Record<Side, Side> = { north: 'south', south: 'north', east: 'west', west: 'east', up: 'down', down: 'up' };
 /** Values of `facing_direction` and of `direction`. */
 const FACING: Side[] = ['down', 'up', 'north', 'south', 'west', 'east'];
 /** Blocks with another name in the list of textures. */
@@ -25,7 +30,7 @@ const ALIAS: Record<string, string> = { grass_block: 'grass', sea_lantern: 'seaL
 const DOORS = ['wooden', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak', 'iron'];
 /** Textures without colour, which the game gives them depending on the biome. */
 const TINTS: [RegExp, [number, number, number]][] = [
-  [/water/, [0.27, 0.45, 0.95]],
+  [/water(?!lily)/, [0.27, 0.45, 0.95]],
   [/redstone_dust/, [0.9, 0.1, 0.05]],
   [/leaves|grass|fern|vine|lily|stem|bush/, [0.45, 0.74, 0.3]],
 ];
@@ -40,7 +45,7 @@ function facingOf({ name, states }: Block): Side | undefined {
   if (typeof states.facing_direction === 'number') {
     const side = FACING[states.facing_direction];
     // Pistons say where they come from.
-    return side && /piston$/.test(name) && !['up', 'down'].includes(side) ? (OPPOSITE[side] as Side) : side;
+    return side && /piston$/.test(name) && !['up', 'down'].includes(side) ? OPPOSITE[side] : side;
   }
   return typeof states.direction === 'number' ? HORIZONTAL[states.direction] : undefined;
 }
@@ -59,6 +64,9 @@ export function sidesOf(block: Block, names: Names, paths: Paths): Sides {
       let i = 0;
       if (/_door$/.test(name)) i = Math.max(0, DOORS.indexOf(name.replace(/_door$/, '')));
       else if (typeof states.growth === 'number') i = Math.min(entry.length - 1, Math.floor((states.growth * entry.length) / 8));
+      else if (/^(nether_wart|cocoa)$/.test(name)) i = Number(states.age ?? 0);
+      else if (/^(pointed_dripstone|sulfur_spike)$/.test(name)) i = states.hanging === true ? 0 : 1;
+      else if (name === 'mangrove_propagule') i = states.hanging === true ? 1 : 0;
       entry = entry[i] ?? entry[0];
     }
     if (typeof entry === 'object' && entry !== null && 'path' in entry) entry = entry.path;
@@ -69,7 +77,11 @@ export function sidesOf(block: Block, names: Names, paths: Paths): Sides {
     const p = pathOf(textureName);
     return { north: p, south: p, east: p, west: p, up: p, down: p };
   };
-  const turned = (p: string) => p && `${p}@r`;
+  const turned = (p: string, times = 1) => p && p + '@r'.repeat(times);
+  const other = (blockName: string) => {
+    const { textures } = names[blockName] ?? {};
+    return pathOf(typeof textures === 'string' ? textures : (textures?.side ?? ''));
+  };
 
   if (/_door$/.test(name)) return all(upper ? key('south') : key('down'));
   // Tall plants: the two halves are the upper and the lower side.
@@ -77,10 +89,23 @@ export function sidesOf(block: Block, names: Names, paths: Paths): Sides {
   if (/rail$/.test(name)) {
     const direction = Number(states.rail_direction ?? 0);
     const flat = pathOf(direction > 5 || states.rail_data_bit === true ? key('up') : key('south'));
-    return { ...all(key('south')), up: [1, 2, 3].includes(direction) ? turned(flat) : flat };
+    // Curves: the texture shows the one from south to east, the next ones follow clockwise.
+    const up = direction > 5 ? turned(flat, direction - 6) : [1, 2, 3].includes(direction) ? turned(flat) : flat;
+    return { ...all(key('south')), up };
   }
 
   const plain = Object.fromEntries((Object.keys(OPPOSITE) as Side[]).map((side) => [side, pathOf(key(side))])) as Sides;
+  // Seen from the south.
+  const clockwise = HORIZONTAL.indexOf(facingOf(block) as (typeof HORIZONTAL)[number]);
+  if (/_(repeater|comparator)$/.test(name)) return { ...plain, up: turned(plain.up, Math.max(0, clockwise)), extra: other(name.startsWith('un') ? 'unlit_redstone_torch' : 'redstone_torch') };
+  if (/candle_cake$/.test(name)) return { ...plain, extra: other(name.replace(/_cake$/, '')) };
+  if (/^(pointed_dripstone|sulfur_spike)$/.test(name)) {
+    const part = ({ tip: 'north', frustum: 'down', middle: 'south', merge: 'west' } as const)[String(states.dripstone_thickness) as 'tip'];
+    return all(key(part ?? 'east'));
+  }
+  if (name === 'sweet_berry_bush') return all(key((['down', 'up', 'north'] as const)[Number(states.growth ?? 0)] ?? 'south'));
+  // Parts of these are made for them, see parts.ts.
+  if (/(^|_)chain$|^(lectern|bell|grindstone|stonecutter_block|lever|tripwire_hook)$/.test(name)) return plain;
   const axis = states.pillar_axis;
   if (axis === 'x') return { east: plain.up, west: plain.down, north: turned(plain.north), south: turned(plain.north), up: turned(plain.north), down: turned(plain.north) };
   if (axis === 'z') return { north: plain.up, south: plain.down, east: turned(plain.north), west: turned(plain.north), up: plain.north, down: plain.north };
@@ -95,7 +120,7 @@ export function sidesOf(block: Block, names: Names, paths: Paths): Sides {
   // The list shows blocks as items; their front is where the name of the texture says so.
   const front = HORIZONTAL.find((side) => /front_horizontal|front(?!_vertical)|_face$|barrel_top|(observer|crafter)_north/.test(key(side)));
   if (front) {
-    const back = OPPOSITE[front] as Side;
+    const back = OPPOSITE[front];
     const side = HORIZONTAL.find((s) => s !== front && s !== back && !/front/.test(key(s))) ?? back;
     if (facing === 'up' || facing === 'down') return { ...all(key(side)), [facing]: plain[front], [OPPOSITE[facing]]: plain[back] };
     return { ...all(key(side)), up: plain.up, down: plain.down, [facing]: plain[front], [OPPOSITE[facing]]: plain[back] };
@@ -184,7 +209,7 @@ export class BlockTextures {
 
   /** Tiles by the names in `Sides`. Those that don't exist are missing. */
   async tiles(wanted: Iterable<string>): Promise<Map<string, Pixels>> {
-    const files = [...new Set([...wanted].filter(Boolean).map((name) => name.replace(/@r$/, '')))];
+    const files = [...new Set([...wanted].filter(Boolean).map((name) => name.replace(/(@r)+$/, '')))];
     const tiles = new Map<string, Pixels>();
     const next = async (): Promise<void> => {
       for (let name = files.pop(); name; name = files.pop()) {
@@ -199,7 +224,11 @@ export class BlockTextures {
       }
     };
     await Promise.all(Array.from({ length: 8 }, next));
-    for (const name of wanted) if (name.endsWith('@r') && tiles.has(name.slice(0, -2))) tiles.set(name, turn(tiles.get(name.slice(0, -2))!));
+    for (const name of new Set(wanted)) {
+      const [file = '', ...turns] = name.split('@');
+      const tile = tiles.get(file);
+      if (tile && turns.length) tiles.set(name, turns.reduce(turn, tile));
+    }
     return tiles;
   }
 }

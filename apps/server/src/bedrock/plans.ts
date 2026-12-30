@@ -9,9 +9,9 @@ import { badRequest, conflict, notFound } from '../lib/errors';
 import { readText, writeFileAtomic } from '../lib/files';
 import { hashFolder, packJson, syncPacks } from './generated-packs';
 import { plansDir, type Block } from './plans/blocks';
-import { anchorModels, buildModel, countBlocks, type Section } from './plans/model';
-import { readStructure } from './plans/structure';
-import { BlockTextures } from './plans/textures';
+import { anchorModels, buildModel, countBlocks, type Model, type Section } from './plans/model';
+import { readStructure, type Structure } from './plans/structure';
+import { BlockTextures, tilesOf } from './plans/textures';
 import type { BedrockService } from './service';
 import type { WorldService } from './worlds';
 
@@ -22,6 +22,8 @@ export const PLANS_PACK = 'bsm_plans';
 const STATE_FILE = `${PLANS_DIR}/plans.json`;
 /** Raise it when `write` makes something else: worlds get new packs at their next start. */
 const GENERATOR = 2;
+/** Raise it when `buildModel` makes something else: plans are then made again from their upload. */
+const MODELS = 2;
 
 const uuid = z.string().regex(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
 const count = z.number().int().min(0);
@@ -42,6 +44,8 @@ const stateSchema = z
           size: z.tuple([count, count, count]),
           blocks: count,
           sides: count,
+          /** The `MODELS` that made it. */
+          made: count.default(1),
         }),
       )
       .max(PLANS_MAX_COUNT),
@@ -124,7 +128,7 @@ export class PlanService {
 
   read(world: string): PlansDto {
     const state = readState(this.dirOf(world));
-    return { on: state?.on ?? false, plans: state?.plans ?? [] };
+    return { on: state?.on ?? false, plans: (state?.plans ?? []).map(({ made: _, ...plan }) => plan) };
   }
 
   contents(world: string, id: number): PlanContentsDto {
@@ -161,30 +165,73 @@ export class PlanService {
       const counts = countBlocks(structure);
       const blocks = counts.reduce((sum, n) => sum + n, 0);
       if (!blocks) throw badRequest('There are no blocks in this plan', 'plan_empty');
-      const sides = await this.textures.sides(structure.palette);
-      const tiles = await this.textures.tiles(sides.flatMap((s) => Object.values(s)));
+      const { sides, tiles } = await this.texturesOf(structure);
       await this.worlds.exclusive(async () => {
         const state = this.stateOf(world);
         const free = PLANS_MAX_SIDES - state.plans.reduce((sum, p) => sum + p.sides, 0);
         const model = state.plans.length < PLANS_MAX_COUNT ? await buildModel(state.nextId, structure, sides, tiles, free) : null;
         if (!model) throw conflict('This world has no space for this plan', 'plans_full');
-        const { format, size, palette } = structure;
-        const file: BlocksFile = { palette, sections: model.sections, untranslated: [...structure.untranslated].map(([n, c]) => ({ name: n, count: c })), counts };
+        const { format, size } = structure;
         const made = path.join(work, 'plan');
         await fs.promises.mkdir(made);
-        await fs.promises.writeFile(path.join(made, MODEL), JSON.stringify(model.geometries));
-        await fs.promises.writeFile(path.join(made, TEXTURE), model.texture);
-        await fs.promises.writeFile(path.join(made, BLOCKS), JSON.stringify(file));
+        await this.writeFiles(made, structure, model);
         await fs.promises.rename(upload, path.join(made, `upload.${format}`));
         const target = folderOf(this.dirOf(world), state.nextId);
         remove(target);
         await fs.promises.mkdir(path.dirname(target), { recursive: true });
         await fs.promises.rename(made, target);
-        const plan: Plan = { id: state.nextId, name, format, size, blocks, sides: model.sides };
+        const plan: Plan = { id: state.nextId, name, format, size, blocks, sides: model.sides, made: MODELS };
         this.save(world, { ...state, nextId: state.nextId + 1, plans: [...state.plans, plan] });
       });
     });
   }
+
+  private async texturesOf({ palette }: Structure) {
+    const sides = await this.textures.sides(palette);
+    return { sides, tiles: await this.textures.tiles(sides.flatMap(tilesOf)) };
+  }
+
+  private async writeFiles(dir: string, structure: Structure, model: Model) {
+    const file: BlocksFile = {
+      palette: structure.palette,
+      sections: model.sections,
+      untranslated: [...structure.untranslated].map(([name, n]) => ({ name, count: n })),
+      counts: countBlocks(structure),
+    };
+    await fs.promises.writeFile(path.join(dir, MODEL), JSON.stringify(model.geometries));
+    await fs.promises.writeFile(path.join(dir, TEXTURE), model.texture);
+    await fs.promises.writeFile(path.join(dir, BLOCKS), JSON.stringify(file));
+  }
+
+  /** Makes the models of plans again that an earlier version of the app made. What fails stays as it was, until the next time. */
+  async refresh(failed: (err: unknown) => void) {
+    if (!this.bedrock.status().version) return;
+    for (const world of this.worlds.names()) {
+      try {
+        const old = this.stateOf(world).plans.filter((p) => p.made < MODELS);
+        for (const plan of old) await this.remake(world, plan).catch(failed);
+      } catch (err) {
+        failed(err);
+      }
+    }
+  }
+
+  private remake = (world: string, { id, format }: Plan): Promise<void> =>
+    this.worlds.withWorkDir(async (work) => {
+      const structure = readStructure(await fs.promises.readFile(path.join(folderOf(this.dirOf(world), id), `upload.${format}`)));
+      const { sides, tiles } = await this.texturesOf(structure);
+      // It was let in before, so it stays even if it became larger than a new one may be.
+      const model = await buildModel(id, structure, sides, tiles, Infinity);
+      if (!model) return;
+      await this.writeFiles(work, structure, model);
+      await this.worlds.exclusive(async () => {
+        const state = this.stateOf(world);
+        // It may be gone by now.
+        if (!state.plans.some((p) => p.id === id)) return;
+        for (const file of [MODEL, TEXTURE, BLOCKS]) await fs.promises.rename(path.join(work, file), path.join(folderOf(this.dirOf(world), id), file));
+        this.save(world, { ...state, plans: state.plans.map((p) => (p.id === id ? { ...p, sides: model.sides, made: MODELS } : p)) });
+      });
+    });
 
   rename = (world: string, id: number, name: string): Promise<void> =>
     this.worlds.exclusive(async () => {

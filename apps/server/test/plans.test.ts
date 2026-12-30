@@ -6,8 +6,9 @@ import zlib from 'node:zlib';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { AddonsDto, PlanContentsDto, PlansDto } from '@bedrock/shared';
-import { fromJava, legacyBlocks, shapeOf } from '../src/bedrock/plans/blocks';
+import { fromJava, legacyBlocks, plansDir, shapeOf } from '../src/bedrock/plans/blocks';
 import { anchorModels, buildModel } from '../src/bedrock/plans/model';
+import { connect, needsConnections, partsOf } from '../src/bedrock/plans/parts';
 import { readStructure, type Structure } from '../src/bedrock/plans/structure';
 import type { AppConfig } from '../src/config';
 import { decodePng, decodeTga, encodePng } from '../src/lib/pixels';
@@ -152,6 +153,59 @@ describe('structures', () => {
     // States this version doesn't have.
     expect(shapeOf({ name: 'oak_slab', states: { 'minecraft:vertical_half': 'top', later: 1 } })).toEqual([[0, 0.5, 0, 1, 1, 1]]);
     expect(shapeOf({ name: 'addon:thing', states: {} })).toBeUndefined();
+  });
+});
+
+describe('the look of blocks', () => {
+  const boxes = (name: string, states = {}) => partsOf({ name, states })!.map((p) => p.box);
+  const sides = (...on: string[]) => Object.fromEntries(['east', 'north', 'south', 'west'].map((s) => [`minecraft:connection_${s}`, on.includes(s)]));
+
+  it('is not the shape that players can touch', () => {
+    expect(boxes('oak_fence', sides())).toEqual([[6, 0, 6, 10, 16, 10]]);
+    expect(boxes('oak_fence', sides('east'))).toEqual([[6, 0, 6, 10, 16, 10], [10, 6, 7, 16, 9, 9], [10, 12, 7, 16, 15, 9]]);
+    // A body, a lid, and two crossed pictures of the chain.
+    const lantern = partsOf({ name: 'lantern', states: { hanging: true } })!;
+    expect(lantern.map((p) => p.box)).toEqual([[5, 1, 5, 11, 8, 11], [6, 8, 6, 10, 10, 10], [6.5, 11, 8, 9.5, 15, 8], [6.5, 10, 8, 9.5, 16, 8]]);
+    expect(lantern[0]!.areas!.north).toEqual([0, 2, 6, 9]);
+    expect(partsOf({ name: 'iron_chain', states: { pillar_axis: 'x' } })!.map((p) => p.turn!.by)).toEqual([[0, 45, -90], [0, -45, -90]]);
+    expect(partsOf({ name: 'stone', states: {} })).toBeUndefined();
+    expect(partsOf({ name: 'sea_lantern', states: {} })).toBeUndefined();
+    expect(partsOf({ name: 'addon:thing', states: {} })).toBeUndefined();
+  });
+
+  it('is known for all states of all blocks, and only uses their own textures', () => {
+    const { bedrock } = JSON.parse(zlib.gunzipSync(fs.readFileSync(path.join(plansDir(), 'blocks.json.gz'))).toString()) as { bedrock: [string, Record<string, string>][] };
+    const wrong = new Set<string>();
+    for (const [name, states] of bedrock) {
+      for (const { box, areas, turn } of partsOf({ name, states }) ?? []) {
+        const numbers = [...box, ...(turn ? [...turn.by, ...turn.around] : [])];
+        const inside = Object.values(areas ?? {}).every((area) => area.length === 4 && area.every((n) => n >= 0 && n <= 16));
+        if (!inside || !numbers.every(Number.isFinite) || [0, 1, 2].some((i) => box[i]! > box[i + 3]!)) wrong.add(name);
+      }
+    }
+    expect([...wrong]).toEqual([]);
+  });
+
+  it('depends on the neighbours if the file does not say what is connected', () => {
+    const fence = { name: 'oak_fence', states: {} };
+    expect(needsConnections(fence)).toBe(true);
+    expect(needsConnections({ name: 'oak_fence', states: sides() })).toBe(false);
+    const around: Record<string, [string, Record<string, string>]> = {
+      north: ['spruce_fence', {}], east: ['fence_gate', { 'minecraft:cardinal_direction': 'south' }], south: ['fence_gate', { 'minecraft:cardinal_direction': 'south' }], west: ['nether_brick_fence', {}],
+    };
+    expect(connect(fence, (side) => ({ name: around[side]![0], states: around[side]![1], solid: false })).states).toEqual(sides('north', 'east'));
+    expect(connect(fence, (side) => (side === 'west' ? { name: 'stone', states: {}, solid: true } : undefined)).states).toEqual(sides('west'));
+  });
+
+  it('has turned parts, which stay at their place when the model moves', async () => {
+    const structure = readStructure(mcstructure([1, 1, 1], [['iron_chain', { pillar_axis: 'y' }]], () => 0));
+    const { geometries, sections } = (await buildModel(1, structure, [{ up: '', down: '', north: '', south: '', east: '', west: '' }], new Map(), 1e6))!;
+    const cubes = (geometries as { bones: { cubes?: { origin: number[]; pivot: number[]; rotation: number[] }[] }[] }[])[0]!.bones.flatMap((b) => b.cubes ?? []);
+    expect(cubes.map((c) => c.rotation)).toEqual([[0, -45, 0], [0, 45, 0]]);
+    const distance = () => cubes.map((c) => c.pivot.map((n, i) => Math.round((n - c.origin[i]!) * 100) / 100));
+    const before = distance();
+    anchorModels(sections, geometries as never);
+    expect(distance()).toEqual(before);
   });
 });
 
@@ -301,6 +355,31 @@ describe('building plans', () => {
     await admin.post('/api/server/start');
     await waitForState(app, 'running');
     expect(version()).toEqual(versions[3]);
+  });
+
+  it('of an earlier version get new models', async () => {
+    await stop();
+    await admin.put(url, { on: true });
+    await add('House', build);
+    const model = fs.readFileSync(file('plans/1/model.json'), 'utf8');
+    const state = json('plans/plans.json');
+    const { made, ...old } = state.plans[0];
+    fs.writeFileSync(file('plans/plans.json'), JSON.stringify({ ...state, plans: [old] }));
+    fs.writeFileSync(file('plans/1/model.json'), '[]');
+    const failures: unknown[] = [];
+    await app.plans.refresh((err) => failures.push(err));
+    expect(fs.readFileSync(file('plans/1/model.json'), 'utf8')).toBe(model);
+    expect(json('plans/plans.json')).toEqual(state);
+    // Then there is nothing left to do.
+    const version = json('behavior_packs/bsm_plans/manifest.json').header.version;
+    await app.plans.refresh((err) => failures.push(err));
+    expect(json('behavior_packs/bsm_plans/manifest.json').header.version).toEqual(version);
+    // Without its upload, a plan stays as it is.
+    fs.writeFileSync(file('plans/plans.json'), JSON.stringify({ ...state, plans: [{ ...old, made: made - 1 }] }));
+    fs.rmSync(file('plans/1/upload.mcstructure'));
+    await app.plans.refresh((err) => failures.push(err));
+    expect(failures).toHaveLength(1);
+    expect(fs.readFileSync(file('plans/1/model.json'), 'utf8')).toBe(model);
   });
 
   it('live next to picture frames', async () => {

@@ -1,12 +1,11 @@
 import { encodePng, type Pixels } from '../../lib/pixels';
-import { shapeOf, type Block, type Box } from './blocks';
+import type { Block, Box } from './blocks';
+import { connect, EDGE, GAP, needsConnections, partsOf, SIDES, type Part } from './parts';
 import { AIR, FIRST, VOID, type Structure } from './structure';
-import { TILE, type Side, type Sides } from './textures';
+import { TILE, tilesOf, type Side, type Sides } from './textures';
 
 /** Plans are shown in pieces of this many blocks per side, each an entity in the game. */
 export const SECTION = 16;
-/** Ghost blocks end this far inside of real ones, which cover them. */
-const GAP = 0.02;
 const OPACITY = 0.7;
 /** Each tile has a border that repeats its edge, or its neighbours would show at the edges of blocks. */
 const PITCH = TILE + 2;
@@ -29,14 +28,12 @@ export interface Model {
   sides: number;
 }
 
-const CROSS = /sapling|tulip|orchid|poppy|dandelion|allium|bluet|daisy|cornflower|lily_of|wither_rose|torch|mushroom|fungus|roots$|sprouts|short_grass|tall_grass|fern|dead_?bush|deadbush|bush$|berry|web$|reeds|kelp|seagrass|(cave|weeping|twisting)_vines|fire$|coral$|(bud|cluster)$|lilac|peony|sunflower|pitcher|wheat|carrots|potatoes|beetroot|nether_wart$|(melon|pumpkin)_stem$|dripstone|eyeblossom|propagule|bamboo$|chain$|lantern$/;
 const SEE_THROUGH = /glass|leaves|(^|_)ice$|slime|honey_block|spawner|vault|beacon|copper_grate|barrier|mangrove_roots|azalea|scaffolding/;
 const LIQUID = /^(flowing_)?(water|lava)$/;
-const FULL: Box = [0, 0, 0, 1, 1, 1];
+const FULL: Box = [0, 0, 0, 16, 16, 16];
 
 interface Look {
-  boxes: Box[];
-  cross: boolean;
+  parts: Part[];
   /** Hides what is behind it. */
   solid: boolean;
   /** Between two of the same group, no side is drawn. */
@@ -45,13 +42,12 @@ interface Look {
 
 function lookOf(block: Block): Look {
   const { name } = block;
-  const boxes = shapeOf(block);
-  const full = !boxes || (boxes.length === 1 && boxes[0]!.every((n, i) => n === FULL[i]));
-  if (LIQUID.test(name)) return { boxes: [[0, 0, 0, 1, 0.875, 1]], cross: false, solid: false, group: name.replace('flowing_', '') };
-  // Its full shape is only where players can touch it.
-  const cross = CROSS.test(name) && (!full || /sunflower|lilac|peony|pitcher|tall_grass|fern/.test(name)) && name !== 'sea_lantern';
-  if (full) return { boxes: [FULL], cross, solid: !cross && !SEE_THROUGH.test(name), group: !cross && SEE_THROUGH.test(name) ? name : '' };
-  return { boxes: boxes.length ? boxes : [FULL], cross, solid: false, group: '' };
+  if (LIQUID.test(name)) return { parts: [{ box: [0, 0, 0, 16, 14, 16] }], solid: false, group: name.replace('flowing_', '') };
+  const parts = partsOf(block);
+  // The rails of two fences go on into each other.
+  if (parts) return { parts, solid: false, group: /_fence$/.test(name) ? 'fence' : '' };
+  const seeThrough = SEE_THROUGH.test(name);
+  return { parts: [{ box: FULL }], solid: !seeThrough, group: seeThrough ? name : '' };
 }
 
 const round = (n: number) => Math.round(n * 1000) / 1000;
@@ -82,7 +78,7 @@ function decode(data: string): Uint16Array {
 
 interface StoredGeometry {
   description: { identifier: string };
-  bones: { cubes?: { origin: number[] }[] }[];
+  bones: { cubes?: { origin: number[]; pivot?: number[] }[] }[];
 }
 /**
  * Minecraft lets nobody place a block where an entity is, no matter how small it is. So the entity of a section stands
@@ -113,10 +109,12 @@ export function anchorModels(sections: Section[], geometries: StoredGeometry[]) 
     // Models count from the middle of the section, at its lower end. Their z looks the other way.
     const [dx, dy, dz] = [best[0] + 0.5 - middle, best[1] + 0.5, best[2] + 0.5 - middle];
     for (const { cubes } of geometries[section.model]!.bones) {
-      for (const { origin } of cubes ?? []) {
-        origin[0] = round(origin[0]! - dx * 16);
-        origin[1] = round(origin[1]! - dy * 16);
-        origin[2] = round(origin[2]! + dz * 16);
+      for (const { origin, pivot } of cubes ?? []) {
+        for (const at of pivot ? [origin, pivot] : [origin]) {
+          at[0] = round(at[0]! - dx * 16);
+          at[1] = round(at[1]! - dy * 16);
+          at[2] = round(at[2]! + dz * 16);
+        }
       }
     }
     // It turns around the entity: enough for each direction.
@@ -155,13 +153,33 @@ function drawTexture(names: string[], tiles: Map<string, Pixels>, solid: Set<str
   return { size, place, png: encodePng({ width: size, height: size, rgba }) };
 }
 
+/** Models look the other way along z, so turns around x stay as they are and the others change their direction. */
+const turnOf = ({ by, around }: NonNullable<Part['turn']>, [x, y, z]: [number, number, number]) => ({
+  pivot: [x * 16 + around[0], y * 16 + around[1], -(z * 16 + around[2])].map(round),
+  rotation: [by[0], -by[1], -by[2]].map((n) => n || 0),
+});
+
 /** Makes what the game shows for a plan. Gives way to other work in between: large plans take seconds. */
 export async function buildModel(id: number, { size, palette, cells }: Structure, sides: Sides[], tiles: Map<string, Pixels>, maxSides: number): Promise<Model | null> {
   const [sx, sy, sz] = size;
   const looks = palette.map(lookOf);
-  const names = [...new Set(['', ...sides.flatMap((s) => Object.values(s))])];
-  const texture = drawTexture(names, tiles, new Set(sides.flatMap((s, i) => (looks[i]!.solid ? Object.values(s) : []))));
+  const names = [...new Set(['', ...sides.flatMap(tilesOf)])];
+  const texture = drawTexture(names, tiles, new Set(sides.flatMap((s, i) => (looks[i]!.solid ? tilesOf(s) : []))));
   const at = (x: number, y: number, z: number) => (x < 0 || y < 0 || z < 0 || x >= sx || y >= sy || z >= sz ? VOID : cells[x + z * sx + y * sx * sz]!);
+  const incomplete = palette.map(needsConnections);
+  const connected = new Map<string, Look>();
+  /** Like `looks`, for blocks that look different depending on their neighbours. */
+  const lookAt = (cell: number, x: number, y: number, z: number): Look => {
+    if (!incomplete[cell - FIRST]) return looks[cell - FIRST]!;
+    const block = connect(palette[cell - FIRST]!, (side) => {
+      const other = at(x + (side === 'east' ? 1 : side === 'west' ? -1 : 0), y, z + (side === 'south' ? 1 : side === 'north' ? -1 : 0));
+      return other < FIRST ? undefined : { ...palette[other - FIRST]!, solid: looks[other - FIRST]!.solid };
+    });
+    const key = `${cell} ${Object.values(block.states).join()}`;
+    let look = connected.get(key);
+    if (!look) connected.set(key, (look = lookOf(block)));
+    return look;
+  };
 
   const geometries: object[] = [];
   const sections: Section[] = [];
@@ -173,7 +191,7 @@ export async function buildModel(id: number, { size, palette, cells }: Structure
         const own = new Uint16Array(SECTION ** 3);
         const bones = new Map<string, object[]>();
         let count = 0;
-        const add = (bone: string, [x1, y1, z1, x2, y2, z2]: number[], uv: Partial<Record<Side, object>>) => {
+        const add = (bone: string, [x1, y1, z1, x2, y2, z2]: number[], uv: Partial<Record<Side, object>>, turned?: object) => {
           const n = Object.keys(uv).length;
           if (!n) return;
           count += n;
@@ -184,6 +202,7 @@ export async function buildModel(id: number, { size, palette, cells }: Structure
             origin: [x1! * 16, y1! * 16, -z2! * 16].map(round),
             size: [(x2! - x1!) * 16, (y2! - y1!) * 16, (z2! - z1!) * 16].map(round),
             uv: { north, south, east, west, up, down },
+            ...turned,
           });
         };
         for (let y = y0; y < Math.min(y0 + SECTION, sy); y++) {
@@ -193,24 +212,10 @@ export async function buildModel(id: number, { size, palette, cells }: Structure
               const layer = y - y0;
               own[x - x0 + (z - z0) * SECTION + layer * SECTION * SECTION] = cell;
               if (cell < FIRST) continue;
-              const look = looks[cell - FIRST]!;
+              const look = lookAt(cell, x, y, z);
               const faces = sides[cell - FIRST]!;
               // In the model, x and z count from the middle of the section.
               const [mx, mz] = [x - x0 - SECTION / 2, z - z0 - SECTION / 2];
-              const uv = (side: Side, left: number, top: number, right: number, bottom: number) => {
-                const [tx, ty] = texture.place.get(faces[side])!;
-                return { uv: [round(tx + left * TILE), round(ty + top * TILE)], uv_size: [round((right - left) * TILE), round((bottom - top) * TILE)] };
-              };
-              if (look.cross) {
-                const shape = look.boxes.reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.min(a[2], b[2]), Math.max(a[3], b[3]), Math.max(a[4], b[4]), Math.max(a[5], b[5])]);
-                // Around the middle of the shape, so that a torch is at its wall.
-                const [cx, cz] = [mx + (shape[0] + shape[3]) / 2, mz + (shape[2] + shape[5]) / 2];
-                const [low, high] = [layer + GAP, layer + 1 - GAP];
-                const picture = (side: Side) => uv(side, 0, 0, 1, 1);
-                add(`l${layer}`, [cx - 0.45, low, cz, cx + 0.45, high, cz], { north: picture('north'), south: picture('south') });
-                add(`l${layer}`, [cx, low, cz - 0.45, cx, high, cz + 0.45], { east: picture('east'), west: picture('west') });
-                continue;
-              }
               const covers = (nx: number, ny: number, nz: number) => {
                 const other = at(nx, ny, nz);
                 if (other < FIRST) return false;
@@ -221,28 +226,40 @@ export async function buildModel(id: number, { size, palette, cells }: Structure
                 west: covers(x - 1, y, z), east: covers(x + 1, y, z), north: covers(x, y, z - 1), south: covers(x, y, z + 1),
                 down: covers(x, y - 1, z), up: covers(x, y + 1, z),
               };
-              for (const [bx1, by1, bz1, bx2, by2, bz2] of look.boxes) {
-                // What touches a covering neighbour is not drawn, and has no gap to it.
-                const hidden = {
-                  west: bx1 <= 0 && covered.west, east: bx2 >= 1 && covered.east, north: bz1 <= 0 && covered.north, south: bz2 >= 1 && covered.south,
-                  down: by1 <= 0 && covered.down, up: by2 >= 1 && covered.up,
+              for (const { box, areas, pictures, turn, joined } of look.parts) {
+                const ends = box.map((n) => n / 16);
+                const hidden: Partial<Record<Side, boolean>> = {};
+                for (const side of SIDES) {
+                  const [edge] = EDGE[side];
+                  // What touches a covering neighbour is not drawn, and has no gap to it.
+                  hidden[side] = !turn && covered[side] && (edge < 3 ? ends[edge]! <= 0 : ends[edge]! >= 1);
+                  // Pictures have no thickness to take a gap from.
+                  const flat = box[edge % 3] === box[(edge % 3) + 3];
+                  const gap = hidden[side] || flat ? 0 : (joined?.[side] ?? GAP);
+                  ends[edge]! += edge < 3 ? gap : -gap;
+                }
+                const [x1, y1, z1, x2, y2, z2] = ends as Box;
+                if (x2 < x1 || y2 < y1 || z2 < z1) continue;
+                const own: Record<Side, number[]> = {
+                  west: [z1, 1 - y2, z2, 1 - y1], east: [1 - z2, 1 - y2, 1 - z1, 1 - y1], north: [1 - x2, 1 - y2, 1 - x1, 1 - y1], south: [x1, 1 - y2, x2, 1 - y1],
+                  down: [x1, z1, x2, z2], up: [x1, z1, x2, z2],
                 };
-                const [x1, x2] = [Math.max(0, bx1 + (hidden.west ? 0 : GAP)), Math.min(1, bx2 - (hidden.east ? 0 : GAP))];
-                const [y1, y2] = [Math.max(0, by1 + (hidden.down ? 0 : GAP)), Math.min(1, by2 - (hidden.up ? 0 : GAP))];
-                const [z1, z2] = [Math.max(0, bz1 + (hidden.north ? 0 : GAP)), Math.min(1, bz2 - (hidden.south ? 0 : GAP))];
-                if (x2 <= x1 || y2 <= y1 || z2 <= z1) continue;
-                const box = [mx + x1, layer + y1, mz + z1, mx + x2, layer + y2, mz + z2];
+                const uv = (side: Side) => {
+                  const [tx, ty] = texture.place.get(faces[pictures?.[side] ?? side] ?? '')!;
+                  const [left, top, right, bottom] = (areas?.[side] ?? own[side].map((n) => Math.min(1, Math.max(0, n)) * 16)).map((n) => (n * TILE) / 16) as [number, number, number, number];
+                  return { uv: [round(tx + left), round(ty + top)], uv_size: [round(right - left), round(bottom - top)] };
+                };
                 const uvs: Partial<Record<Side, object>> = {};
-                if (!hidden.west) uvs.west = uv('west', z1, 1 - y2, z2, 1 - y1);
-                if (!hidden.east) uvs.east = uv('east', 1 - z2, 1 - y2, 1 - z1, 1 - y1);
-                if (!hidden.north) uvs.north = uv('north', 1 - x2, 1 - y2, 1 - x1, 1 - y1);
-                if (!hidden.south) uvs.south = uv('south', x1, 1 - y2, x2, 1 - y1);
-                if (!hidden.down) uvs.down = uv('down', x1, z1, x2, z2);
-                const top = uv('up', x1, z1, x2, z2);
-                if (!hidden.up) uvs.up = top;
-                add(`l${layer}`, box, uvs);
+                for (const side of SIDES) {
+                  const axis = EDGE[side][0] % 3;
+                  // Of pictures, the sides without a surface are left out.
+                  const surface = [0, 1, 2].every((i) => i === axis || ends[i + 3]! > ends[i]!);
+                  if (surface && !hidden[side] && joined?.[side] === undefined) uvs[side] = uv(side);
+                }
+                const placed = [mx + x1, layer + y1, mz + z1, mx + x2, layer + y2, mz + z2];
+                add(`l${layer}`, placed, uvs, turn && turnOf(turn, [mx, layer, mz]));
                 // Only drawn while the layers above are hidden.
-                if (hidden.up) add(`t${layer}`, box, { up: top });
+                if (hidden.up) add(`t${layer}`, placed, { up: uv('up') });
               }
             }
           }

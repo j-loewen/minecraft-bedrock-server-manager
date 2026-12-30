@@ -28,3 +28,4 @@ process.on('SIGINT', () => void shutdown('SIGINT'));
 await app.listen({ host: config.host, port: config.port });
 app.log.info(`Data in ${config.dataDir}`);
 app.bedrock.resume();
+void app.plans.refresh((err) => app.log.warn(err, 'A building plan could not be made again'));

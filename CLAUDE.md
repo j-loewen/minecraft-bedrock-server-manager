@@ -17,7 +17,7 @@ npm run db:generate -w @bedrock/server -- --name <what-changed>
 
 ```
 apps/server/src/bedrock/   service.ts (state machine, child process, log), installer.ts (download, update),
-                           properties.ts (server.properties), worlds.ts (worlds, backups), level-dat.ts (world options), addons.ts (packs), world-packs.ts (packs a world lists), pictures.ts (picture frames), plans.ts and plans/ (building plans), generated-packs.ts (packs for both), updates.ts, log-parser.ts, network-check.ts
+                           properties.ts (server.properties), worlds.ts (worlds, backups), level-dat.ts (world options), addons.ts (packs), world-packs.ts (packs a world lists), pictures.ts (picture frames), plans.ts and plans/ (building plans; parts.ts: what blocks look like), generated-packs.ts (packs for both), updates.ts, log-parser.ts, network-check.ts
 apps/server/src/           app.ts (wiring), config.ts (all env vars), routes/, services/, db/, live/ (SSE), lib/
 apps/server/dev/           fake-bds.mjs (stands in for BDS), fake-archive.mjs, dev.mjs, server.properties (as shipped)
 apps/server/features/      what the features put into worlds, each with pack/ (fixed parts of its packs, with the script that runs in Minecraft):
@@ -43,6 +43,7 @@ packages/shared/           zod schemas and types used by both sides (TS source, 
 - **Menus in the game** use `CustomForm` (`@minecraft/server-ui` 2.4.0, set in generated-packs.ts, needs server 1.26.70). They stay open while values change. A changed entity property can only be read one tick later: `await system.waitTicks(1)` first. Tests use the stand-ins in `test/forms.ts`.
 - **Building plans in the game have stages** (main.js): new plan, not placed, placed, locked. The item in the hand is the only control: `use` and `attack` do what fits the stage (table in the README). Its name has only the structure's name, in the colour of the stage; everything else is in the lore. Each change of an item looks like taking it out again, so only write what changed (`writeItem`). Holding a key sends events all the time (`PAUSE`).
 - **Nobody can place a block where an entity is**, however small (checked in 1.26.71.1): `anchorModels` puts the entity of each part of a preview where the plan has no block, and marks go away as soon as their block is broken.
+- **Blocks of a plan** are drawn from `partsOf` (parts.ts): boxes and pictures written by hand for what isn't a plain box, else the shape from the table, which is only what players can touch. Raise `MODELS` (plans.ts) when models change: at the next start of the app, `PlanService.refresh` makes those of existing plans again from their upload.
 - **Mojang's textures are not in the repository**: `BlockTextures` fetches the ones a plan needs from the tag in `SAMPLES`. The game only makes entities see-through through the alpha channel of the texture.
 - **New Minecraft version**: make `features/structures/blocks.json.gz` again with `dev/make-block-table.mjs` (the steps are in it) once GeyserMC/mappings has that version, and raise the tag in `SAMPLES`. `legacy-blocks.json.gz` (numbers of blocks until Java 1.12) never changes.
 - **`applyRelease` returns an undo**: everything it replaces must go through `putAway`.

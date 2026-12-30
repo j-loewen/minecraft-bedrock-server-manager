@@ -53,6 +53,7 @@ declare module 'fastify' {
     live: LiveHub;
     bedrock: BedrockService;
     worlds: WorldService;
+    plans: PlanService;
     updates: UpdateService;
     schedule: RestartScheduler;
     activity: ActivityLog;
@@ -100,6 +101,7 @@ export async function buildApp(config: AppConfig, db: Db) {
   app.decorate('worlds', worlds);
   const pictures = new PictureService(config, bedrock, worlds);
   const plans = new PlanService(config, bedrock, worlds);
+  app.decorate('plans', plans);
   const updates = new UpdateService(config, db, live, bedrock, worlds, app.log, activity);
   app.decorate('updates', updates);
   const schedule = new RestartScheduler(db, live, bedrock, activity, app.log);
