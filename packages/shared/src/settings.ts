@@ -37,17 +37,18 @@ export const KNOWN_SETTINGS: ReadonlyMap<string, KnownSetting> = new Map([
     'allow-list': bool,
     'enable-lan-visibility': bool,
     'online-mode': bool,
+    'texturepack-required': bool,
   }),
+  // Only in the file: the pages of the worlds are for these.
   ...group('world', {
     'level-name': text,
     'level-seed': text,
-    gamemode: choice('survival', 'creative', 'adventure'),
-    'force-gamemode': bool,
     difficulty: choice('peaceful', 'easy', 'normal', 'hard'),
     'allow-cheats': bool,
-    'texturepack-required': bool,
   }),
   ...group('players', {
+    gamemode: choice('survival', 'creative', 'adventure'),
+    'force-gamemode': bool,
     'default-player-permission-level': choice('visitor', 'member', 'operator'),
     'player-idle-timeout': int(0),
     'allow-player-joining': bool,

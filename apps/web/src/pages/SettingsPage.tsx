@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Navigate, useBlocker } from '@tanstack/react-router';
-import { ActionIcon, Badge, Button, Card, Code, Group, Loader, SegmentedControl, Select, Spoiler, Stack, Switch, Tabs, Text, Textarea, TextInput, Title, Tooltip } from '@mantine/core';
+import { Link, Navigate, useBlocker } from '@tanstack/react-router';
+import { ActionIcon, Alert, Badge, Button, Card, Code, Group, Loader, SegmentedControl, Select, Spoiler, Stack, Switch, Tabs, Text, Textarea, TextInput, Title, Tooltip } from '@mantine/core';
 import { IconRestore, IconSearch } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { SETTING_GROUPS, settingValueOk, type SettingDto, type SettingGroup, type SettingsDto } from '@bedrock/shared';
@@ -9,6 +9,10 @@ import { RestartNotice } from '../components/RestartNotice';
 import { SaveBar } from '../components/SaveBar';
 import { useSaveSettings, useSaveSettingsFile, useServer, useSettings } from '../data';
 import { notifyOk } from '../lib/notify';
+
+/** Those of the group "world" are on the pages of the worlds. */
+type FormGroup = Exclude<SettingGroup, 'world'>;
+const FORM_GROUPS = SETTING_GROUPS.filter((g): g is FormGroup => g !== 'world');
 
 export function SettingsPage() {
   const { t } = useTranslation();
@@ -40,9 +44,10 @@ export function SettingsPage() {
 
 function SettingsForm({ data, onDirty }: { data: SettingsDto; onDirty: (dirty: boolean) => void }) {
   const { t, i18n } = useTranslation();
+  const can = useCan();
   const save = useSaveSettings();
   const [search, setSearch] = useState('');
-  const [tab, setTab] = useState<SettingGroup>('general');
+  const [tab, setTab] = useState<FormGroup>('general');
   /** Edited settings; null: back to the default. */
   const [changes, setChangesState] = useState<Record<string, string | null>>({});
   const setChanges = (next: Record<string, string | null>) => {
@@ -62,14 +67,15 @@ function SettingsForm({ data, onDirty }: { data: SettingsDto; onDirty: (dirty: b
   };
 
   const wanted = search.trim().toLowerCase();
-  const shown = data.settings.filter((s) => !wanted || `${s.key} ${nameOf(s.key)} ${s.description}`.toLowerCase().includes(wanted));
+  const shown = data.settings.filter((s) => s.group !== 'world' && (!wanted || `${s.key} ${nameOf(s.key)} ${s.description}`.toLowerCase().includes(wanted)));
+  const ofWorlds = wanted ? data.settings.filter((s) => s.group === 'world' && `${s.key} ${nameOf(s.key)}`.toLowerCase().includes(wanted)) : [];
   const count = Object.keys(changes).length;
   const isInvalid = (key: string) => {
     const value = changes[key];
     return value != null && !settingValueOk(key, value.trim());
   };
   const invalid = Object.keys(changes).some(isInvalid);
-  const groups = SETTING_GROUPS.filter((g) => data.settings.some((s) => s.group === g));
+  const groups = FORM_GROUPS.filter((g) => data.settings.some((s) => s.group === g));
   const active = groups.includes(tab) ? tab : groups[0];
   const submit = () => {
     const trimmed = Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v?.trim() ?? null]));
@@ -90,13 +96,19 @@ function SettingsForm({ data, onDirty }: { data: SettingsDto; onDirty: (dirty: b
 
   return (
     // A search looks through all groups, so no tab is selected meanwhile; choosing one ends it.
-    <Tabs value={wanted ? null : (active ?? null)} onChange={(g) => { setTab(g as SettingGroup); setSearch(''); }}>
+    <Tabs value={wanted ? null : (active ?? null)} onChange={(g) => { setTab(g as FormGroup); setSearch(''); }}>
       <Stack>
         <TextInput aria-label={t('settings.search')} placeholder={t('settings.search')} leftSection={<IconSearch size={16} />} value={search} onChange={(e) => setSearch(e.currentTarget.value)} />
         <Tabs.List>
           {groups.map((g) => <Tabs.Tab key={g} value={g} rightSection={changedBadge(g)}>{t(`settings.groups.${g}`)}</Tabs.Tab>)}
         </Tabs.List>
-        {shown.length === 0 && <Text c="dimmed">{t('settings.nothing')}</Text>}
+        {ofWorlds.length > 0 && (
+          <Alert variant="light" title={t('settings.ofWorlds', { names: ofWorlds.map((s) => nameOf(s.key)).join(', ') })}>
+            <Text size="sm">{can('worlds') ? t('settings.ofWorldsHint') : t('settings.ofWorldsFile')}</Text>
+            {can('worlds') && <Button component={Link} to="/worlds" size="xs" mt="xs" variant="light">{t('nav.worlds')}</Button>}
+          </Alert>
+        )}
+        {shown.length === 0 && !ofWorlds.length && <Text c="dimmed">{t('settings.nothing')}</Text>}
         {wanted ? (
           groups.filter((g) => shown.some((s) => s.group === g)).map((g) => (
             <Card key={g} withBorder>
@@ -148,7 +160,6 @@ function Field({ setting: s, name, change, onEdit }: { setting: SettingDto; name
           <Text size="sm" fw={600} c={changed ? 'orange' : undefined}>{name}</Text>
           <Code>{s.key}</Code>
         </Group>
-        {s.key === 'level-name' && <Text size="xs" c="dimmed">{t('settings.levelNameHint')}</Text>}
         {description && (
           <Spoiler maxHeight={38} showLabel={t('settings.more')} hideLabel={t('settings.less')} styles={{ control: { fontSize: 'var(--mantine-font-size-xs)' } }}>
             <Text size="xs" c="dimmed" style={{ whiteSpace: 'pre-line' }}>{description}</Text>
