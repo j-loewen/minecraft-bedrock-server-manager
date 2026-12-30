@@ -49,6 +49,7 @@ packages/shared/           zod schemas and types used by both sides (TS source, 
 - **`applyRelease` returns an undo**: everything it replaces must go through `putAway`.
 - **Everything users change is recorded**: call `logActivity(req, action, params)` after it worked; services use `activity.record`. Each action in `ACTIVITY_ACTIONS` needs a text in `activity.actions`. Never rename one, and never put secrets in params.
 - **`level.dat`**: `lib/nbt.ts` keeps everything it does not interpret as raw bytes; reading and writing must give the same bytes. Read it again after the server stopped, which writes it. Names of experiments come from the server program (`EXPERIMENTS`): only add ones found there, unknown names are ignored without an error.
+- **A world's name is in three places**: its folder (`level-name`), `levelname.txt` and `LevelName` in `level.dat`. The last one is what players see in the list of LAN games. `nameWorld` writes both files, also before each start.
 - **Uploads are streams** (`application/octet-stream`): check access before reading the body.
 - **BDS is only downloaded from minecraft.net**, also when the fallback list names the address.
 - **Updates keep users' files** (`KEEP`, `MIXED`, `FOREIGN` in installer.ts).

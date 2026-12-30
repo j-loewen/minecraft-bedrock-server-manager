@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { EXPERIMENTS, GAME_MODES, GAME_RULES, type GameMode, type WorldOptionsDto, type WorldOptionsInput } from '@bedrock/shared';
 import { badRequest, conflict } from '../lib/errors';
+import { readText, writeFileAtomic } from '../lib/files';
 import { readNbt, writeNbt, type Compound } from '../lib/nbt';
 
 /** SpawnY of a world whose spawn point Minecraft still has to find. */
@@ -38,6 +39,27 @@ export function readLevel(worldDir: string): Level {
   } catch {
     throw conflict('level.dat is damaged or missing', 'file_damaged', { params: { file: 'level.dat' } });
   }
+}
+
+/** Gives a world its name in both places. Players see the one in level.dat, in the list of LAN games. */
+export function nameWorld(worldDir: string, name: string) {
+  const text = path.join(worldDir, 'levelname.txt');
+  if (readText(text)?.trim() !== name) fs.writeFileSync(text, name);
+  const file = levelFile(worldDir);
+  let level: Level;
+  try {
+    level = parseLevel(fs.readFileSync(file));
+  } catch {
+    return; // Damaged or missing: for Minecraft to deal with.
+  }
+  const bytes = Buffer.from(name);
+  const known = level.root.entries.get('LevelName');
+  if (known?.type === 'string' && known.bytes.equals(bytes)) return;
+  level.root.entries.set('LevelName', { type: 'string', bytes });
+  const { atime, mtime } = fs.statSync(file);
+  writeFileAtomic(file, serializeLevel(level));
+  // Shown as the time the world was saved.
+  fs.utimesSync(file, atime, mtime);
 }
 
 const number = (compound: Compound | undefined, key: string): number | null => {

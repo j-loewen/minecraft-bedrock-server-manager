@@ -17,7 +17,7 @@ import type { ActivityLog } from '../services/activity';
 import { getSetting, setSetting } from '../services/settings';
 import { PICTURES_DIR, PICTURES_PACK } from './pictures';
 import { PLANS_DIR, PLANS_PACK } from './plans';
-import { changeLevel, describeLevel, levelFile, readLevel, serializeLevel, summarizeLevel } from './level-dat';
+import { changeLevel, describeLevel, levelFile, nameWorld, readLevel, serializeLevel, summarizeLevel } from './level-dat';
 import type { BedrockService, SavedFile } from './service';
 
 const EXTENSION = '.mcworld';
@@ -90,6 +90,8 @@ export class WorldService {
     if (exists(this.backupsDir)) {
       for (const name of fs.readdirSync(this.backupsDir)) if (name.startsWith(PARTIAL)) fs.rmSync(path.join(this.backupsDir, name), { force: true });
     }
+    // Also for worlds that were renamed or copied some other way.
+    bedrock.beforeStart.push({ what: 'name of the world', run: (world) => exists(this.dirOf(world)) && nameWorld(this.dirOf(world), world) });
     this.timer = setInterval(() => void this.automaticBackup(), CHECK_EVERY_MS);
     this.timer.unref();
   }
@@ -410,7 +412,7 @@ export class WorldService {
       const active = this.bedrock.activeWorld() === world;
       const move = async (from: string, to: string) => {
         await fs.promises.rename(this.dirOf(from), this.dirOf(to));
-        await fs.promises.writeFile(path.join(this.dirOf(to), 'levelname.txt'), to);
+        nameWorld(this.dirOf(to), to);
         if (active) {
           // The same world: it keeps its settings, whatever a former one with this name had.
           this.bedrock.forgetWorldSettings(to);
@@ -457,7 +459,7 @@ export class WorldService {
   private async place(from: string, name: string) {
     await fs.promises.mkdir(this.worldsDir, { recursive: true });
     await fs.promises.rename(from, this.dirOf(name));
-    await fs.promises.writeFile(path.join(this.dirOf(name), 'levelname.txt'), name);
+    nameWorld(this.dirOf(name), name);
   }
 
   /** Puts new files in place of a world. The old ones are backed up, and come back if the server can't start with the new. */

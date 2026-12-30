@@ -22,7 +22,7 @@ function levelDat(note) {
   const byte = (n) => Buffer.from([n]);
   const body = Buffer.concat([
     byte(10), str(''),
-    tag(8, 'Note', str(note)), tag(3, 'SpawnX', int(0)), tag(3, 'SpawnY', int(32767)), tag(3, 'SpawnZ', int(0)), tag(1, 'IsHardcore', byte(0)),
+    tag(8, 'Note', str(note)), tag(8, 'LevelName', str(props['level-name'])), tag(3, 'SpawnX', int(0)), tag(3, 'SpawnY', int(32767)), tag(3, 'SpawnZ', int(0)), tag(1, 'IsHardcore', byte(0)),
     tag(3, 'GameType', int(Math.max(0, ['survival', 'creative', 'adventure'].indexOf(props.gamemode)))), tag(1, 'hasBeenLoadedInCreative', byte(0)),
     tag(4, 'RandomSeed', Buffer.from(BigInt64Array.of(-4470602924717596816n).buffer)), tag(5, 'rainLevel', Buffer.from(Float32Array.of(0.5).buffer)),
     tag(9, 'lastOpenedWithVersion', Buffer.concat([byte(3), int(5), int(1), int(26), int(71), int(1), int(0)])),

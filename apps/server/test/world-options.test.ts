@@ -210,6 +210,35 @@ describe('difficulty and cheats', () => {
   });
 });
 
+describe('the name in level.dat', () => {
+  const nameOf = (name: string) => {
+    const tag = parseLevel(fs.readFileSync(inWorld(name))).root.entries.get('LevelName');
+    return tag?.type === 'string' ? tag.bytes.toString() : null;
+  };
+
+  it('is the name of the world, which players see in the list of LAN games', async () => {
+    await admin.post(`${world(ACTIVE)}/duplicate`, { name: 'Copy' });
+    expect(nameOf('Copy')).toBe('Copy');
+    const saved = fs.statSync(inWorld('Copy')).mtimeMs;
+    await admin.post(`${world('Copy')}/rename`, { name: 'Käse' });
+    expect(nameOf('Käse')).toBe('Käse');
+    expect(Math.abs(fs.statSync(inWorld('Käse')).mtimeMs - saved)).toBeLessThan(5);
+    await admin.post(`${world(ACTIVE)}/rename`, { name: 'Main' });
+    expect(nameOf('Main')).toBe('Main');
+  });
+
+  it('is put right when the server starts', async () => {
+    await admin.post('/api/server/stop');
+    await waitForState(app, 'stopped');
+    const level = parseLevel(fs.readFileSync(inWorld(ACTIVE)));
+    level.root.entries.set('LevelName', { type: 'string', bytes: Buffer.from('Old') });
+    fs.writeFileSync(inWorld(ACTIVE), serializeLevel(level));
+    await admin.post('/api/server/start');
+    await waitForState(app, 'running');
+    expect(nameOf(ACTIVE)).toBe(ACTIVE);
+  });
+});
+
 describe('the list of worlds', () => {
   const facts = async (name = ACTIVE) => {
     const { gameMode, difficulty, noAchievements } = (await list()).worlds.find((w) => w.name === name)!;
