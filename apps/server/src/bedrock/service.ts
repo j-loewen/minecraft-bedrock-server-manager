@@ -16,6 +16,7 @@ import { readAllowlist } from './access-files';
 import { DEFAULT_PROPERTIES, install, installedVersion, latestRelease } from './installer';
 import { logEvent, parseLine, parseRules } from './log-parser';
 import { connectionReport, tcpPortInUse } from './network-check';
+import { settingsInLevel } from './level-dat';
 import { describeProperties, parseProperties, updateProperties } from './properties';
 
 /** Crashes in a row after which the server stays off until someone starts it. */
@@ -31,7 +32,7 @@ const SAVE_WAIT_MS = 120_000;
 const DEFAULT_WORLD = 'Bedrock level';
 
 /** Settings that differ between worlds, with what counts when the shipped file has no default. */
-const WORLD_SETTINGS = { difficulty: 'easy', 'allow-cheats': 'false' } as const;
+export const WORLD_SETTINGS = { difficulty: 'easy', 'allow-cheats': 'false' } as const;
 const WORLD_KEYS = Object.keys(WORLD_SETTINGS) as (keyof typeof WORLD_SETTINGS)[];
 
 const worldIn = (props: Map<string, string>) => props.get('level-name') || DEFAULT_WORLD;
@@ -303,10 +304,13 @@ export class BedrockService {
 
   // ---- Settings of worlds: in server.properties for the active world, kept by the app for the others
 
+  /** What the app does not know of a world (an uploaded one) is as in its level.dat. */
   private storedSettings(world: string): WorldSettings {
     const all = getSetting(this.db, 'worldSettings') ?? {};
-    return Object.hasOwn(all, world) ? all[world]! : {};
+    return { ...this.settingsInFile(world), ...(Object.hasOwn(all, world) ? all[world] : {}) };
   }
+
+  private settingsInFile = (world: string): WorldSettings => settingsInLevel(path.join(this.config.serverDir, 'worlds', world));
 
   /** null: forget them. */
   private storeSettings(world: string, settings: WorldSettings | null) {
@@ -345,6 +349,12 @@ export class BedrockService {
 
   /** For a new world: one with its name may have been there before. */
   forgetWorldSettings = (world: string) => this.storeSettings(world, null);
+
+  /** After other files took the place of a world's: their settings count, not those of the old world. */
+  adoptWorldSettings(world: string) {
+    this.forgetWorldSettings(world);
+    if (world === this.activeWorld()) this.setWorldSettings(world, this.settingsInFile(world));
+  }
 
   /** After a world got another name. */
   moveWorldSettings(from: string, to: string) {

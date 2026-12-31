@@ -111,6 +111,20 @@ export function summarizeLevel(level: Level): { gameMode: GameMode | null; locke
   };
 }
 
+const DIFFICULTIES = ['peaceful', 'easy', 'normal', 'hard'];
+
+/** Difficulty and cheats as the world was set up, for worlds from elsewhere. Empty if the file does not tell. */
+export function settingsInLevel(worldDir: string): { difficulty?: string; 'allow-cheats'?: string } {
+  try {
+    const { root } = parseLevel(fs.readFileSync(levelFile(worldDir)));
+    const difficulty = DIFFICULTIES[number(root, 'Difficulty') ?? -1];
+    const cheats = number(root, 'cheatsEnabled');
+    return { ...(difficulty && { difficulty }), ...(cheats !== null && { 'allow-cheats': String(cheats !== 0) }) };
+  } catch {
+    return {}; // Damaged or missing.
+  }
+}
+
 /** Makes the changes and returns them as text; an empty list means that nothing is different. */
 export function changeLevel(level: Level, { experiments = {}, rules = {}, gameMode, hardcore, spawn }: WorldOptionsInput): string[] {
   const { root } = level;

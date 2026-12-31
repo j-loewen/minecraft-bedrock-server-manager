@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import yazl from 'yazl';
 import { CHEAT_RULES, GAME_RULES, RULE_GROUPS, type WorldOptionsDto, type WorldsDto } from '@bedrock/shared';
 import { parseLevel, serializeLevel } from '../src/bedrock/level-dat';
 import type { AppConfig } from '../src/config';
@@ -184,7 +185,7 @@ describe('difficulty and cheats', () => {
     expect(await settings(ACTIVE)).toEqual(['easy', false]);
   });
 
-  it('follow a new name, and are not taken over by a new world', async () => {
+  it('follow a new name, and are not kept for a new world with the old one', async () => {
     await copy('Other');
     await set('Other', { cheats: true });
     await admin.post(`${world('Other')}/rename`, { name: 'Renamed' });
@@ -194,8 +195,50 @@ describe('difficulty and cheats', () => {
     expect(await settings('Main')).toEqual(['hard', false]);
     await admin.delete(world('Renamed'));
     await admin.post('/api/worlds', { name: 'Renamed', seed: '' });
-    expect(inFile()).toEqual(['hard', 'false']);
+    expect(inFile()).toEqual(['easy', 'false']);
     expect((await set('Main', { difficulty: 'impossible' })).statusCode).toBe(400);
+  });
+
+  it('start with the defaults in a new world, whatever the one before has', async () => {
+    await set(ACTIVE, { difficulty: 'hard', cheats: true, rules: { pvp: false } });
+    await admin.patch('/api/settings', { changes: { gamemode: 'creative' } });
+    await admin.post('/api/worlds', { name: 'New' });
+    expect((await list()).worlds.find((w) => w.name === 'New')).toMatchObject({ active: true, gameMode: 'survival', difficulty: 'easy', noAchievements: [] });
+    expect((await admin.get(`${world('New')}/options`)).json()).toMatchObject({ cheats: false, rules: { pvp: true } });
+    // The other world keeps its own.
+    expect(await settings(ACTIVE)).toEqual(['hard', true]);
+    // Forced for the whole server: also in new worlds.
+    await admin.patch('/api/settings', { changes: { gamemode: 'adventure', 'force-gamemode': 'true' } });
+    await admin.post('/api/worlds', { name: 'Forced' });
+    expect((await list()).worlds.find((w) => w.name === 'Forced')).toMatchObject({ gameMode: 'adventure' });
+  });
+
+  it('of uploaded worlds are those they were set up with', async () => {
+    const upload = async (query: string, difficulty: number, cheats: number, extra: string[] = []) => {
+      const level = parseLevel(fs.readFileSync(inWorld(ACTIVE)));
+      level.root.entries.set('Difficulty', { type: 'int', value: difficulty });
+      level.root.entries.set('cheatsEnabled', { type: 'byte', value: cheats });
+      const file = new yazl.ZipFile();
+      file.addBuffer(serializeLevel(level), 'level.dat');
+      for (const name of ['db/CURRENT', ...extra]) file.addBuffer(Buffer.from('x'), name);
+      file.end();
+      const chunks: Buffer[] = [];
+      for await (const chunk of file.outputStream) chunks.push(chunk as Buffer);
+      return admin.upload(`/api/worlds/upload?${query}`, Buffer.concat(chunks));
+    };
+    await set(ACTIVE, { cheats: true });
+    await upload('name=Up', 3, 0);
+    expect(await settings('Up')).toEqual(['hard', false]);
+    await admin.post(`${world('Up')}/activate`);
+    expect(inFile()).toEqual(['hard', 'false']);
+    expect(await settings(ACTIVE)).toEqual(['easy', true]);
+    // In place of a world: the one in use, and another.
+    expect((await upload('replace=Up', 0, 1)).statusCode).toBe(201);
+    expect(inFile()).toEqual(['peaceful', 'true']);
+    expect((await upload('replace=Up', 2, 0, ['db/broken'])).json().error).toBe('world_start_failed');
+    expect(inFile()).toEqual(['peaceful', 'true']);
+    await upload(`replace=${encodeURIComponent(ACTIVE)}`, 2, 0);
+    expect(await settings(ACTIVE)).toEqual(['normal', false]);
   });
 
   it('come back when the server can not start with the other world', async () => {

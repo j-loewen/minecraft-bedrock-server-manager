@@ -18,7 +18,7 @@ import { getSetting, setSetting } from '../services/settings';
 import { PICTURES_DIR, PICTURES_PACK } from './pictures';
 import { PLANS_DIR, PLANS_PACK } from './plans';
 import { changeLevel, describeLevel, levelFile, nameWorld, readLevel, serializeLevel, summarizeLevel } from './level-dat';
-import type { BedrockService, SavedFile } from './service';
+import { WORLD_SETTINGS, type BedrockService, type SavedFile } from './service';
 
 const EXTENSION = '.mcworld';
 /** "<world>.<2026-12-25T004654Z>.<kind>.mcworld"; the world's name can contain dots itself. */
@@ -401,7 +401,10 @@ export class WorldService {
     this.exclusive(async () => {
       this.assertFree(name);
       this.bedrock.forgetWorldSettings(name);
-      await this.activate(name, { 'level-seed': seed });
+      // Not those of the world used before: cheats or creative would cost the new one its achievements
+      // for good. A forced game mode is meant for every world. Game rules are in the world's own files.
+      const gamemode = this.forcedGameMode() ?? 'survival';
+      await this.activate(name, { 'level-seed': seed, gamemode, ...WORLD_SETTINGS });
     });
 
   rename = (world: string, name: string) =>
@@ -463,13 +466,16 @@ export class WorldService {
   }
 
   /** Puts new files in place of a world. The old ones are backed up, and come back if the server can't start with the new. */
-  private async replaceWith(source: string, world: string, work: string, kind: BackupKind) {
+  private async replaceWith(source: string, world: string, work: string, kind: 'before-replace' | 'before-restore') {
+    const settings = this.bedrock.worldSettings(world);
     const old = path.join(work, 'old');
     const swap = async () => {
       await this.makeBackup(world, kind);
       await fs.promises.rename(this.dirOf(world), old);
       try {
         await this.place(source, world);
+        // Another world with its own settings; a backup is the same world.
+        if (kind === 'before-replace') this.bedrock.adoptWorldSettings(world);
       } catch (err) {
         await rm(this.dirOf(world));
         await fs.promises.rename(old, this.dirOf(world));
@@ -479,6 +485,7 @@ export class WorldService {
     const undo = async () => {
       await rm(this.dirOf(world));
       await fs.promises.rename(old, this.dirOf(world));
+      this.bedrock.setWorldSettings(world, settings);
     };
     if (this.bedrock.openWorld() === world || this.bedrock.activeWorld() === world) await this.bedrock.whileStopped(swap, undo);
     else await swap();
@@ -535,6 +542,7 @@ export class WorldService {
         if (replace) {
           this.assertExists(replace);
           await this.replaceWith(source, replace, work, 'before-replace');
+          this.live.publish({ kind: 'changed', area: 'settings' });
           return replace;
         }
         if (name) this.assertFree(name);

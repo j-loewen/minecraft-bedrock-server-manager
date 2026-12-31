@@ -446,7 +446,7 @@
     "name": "Name",
     "seed": "Seed",
     "seedHint": "Leave empty for a random world.",
-    "createHint": "The server creates the world and uses it from now on. Your other worlds stay.",
+    "createHint": "The server creates the world and uses it from now on. It starts with Minecraft's default settings and game rules. Your other worlds stay.",
     "created": "The world {{name}} was created",
     "confirmUse": "Use the world {{name}}?",
     "confirmReplace": "Replace the world {{name}} with {{file}}? A backup is made first.",
